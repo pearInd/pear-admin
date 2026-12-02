@@ -395,17 +395,11 @@
         <p id="dashError"  class="error" role="alert" hidden></p>
       </section>
 
-      <div class="section-card">
-        <div class="averages-row">
-          <div class="avg-card">
-            <span class="avg-num" id="statAvgHeight"></span>
-            <span class="avg-label">AVERAGE HEIGHT</span>
-          </div>
-          <div class="avg-card">
-            <span class="avg-num" id="statAvgWeight"></span>
-            <span class="avg-label">AVERAGE WEIGHT</span>
-          </div>
-        </div>
+      <div class="section-card" id="distributionsCard">
+        <h2 class="card__title">התפלגות לקוחות לפי מגדר</h2>
+        <div id="distSummary" class="dist-summary"></div>
+        <div id="distCharts"></div>
+        <p id="distEmpty" class="empty" hidden>אין עדיין נתוני מדידות.</p>
       </div>
 
     </main>
@@ -1176,7 +1170,7 @@
         renderUsageStats(sessions);
         renderRows(sessions);
         loadUsers();
-        loadAverages();
+        loadDistributions();
         loadSizeHesitation();
         loadCartEvents();
       } catch (err) {
@@ -1362,21 +1356,68 @@
       }
     }
 
-    /* average height/weight across all users - GET /api/admin/stats/averages */
-    async function loadAverages() {
+    /* height / weight / size distributions split by gender -
+       GET /api/admin/stats/distributions (lib/distributions.js builds the bins) */
+    async function loadDistributions() {
       try {
-        const url = withStore("/api/admin/stats/averages?_=" + Date.now());
+        const url = withStore("/api/admin/stats/distributions?_=" + Date.now());
         const res = await authedFetch(url, { cache: "no-store" });
         if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); return; }
         const data = await res.json().catch(() => null);
-        if (!res.ok || !data) return;
-        const heightEl = $("statAvgHeight");
-        const weightEl = $("statAvgWeight");
-        if (heightEl) heightEl.textContent = data.avgHeight != null ? `${data.avgHeight} ס"מ` : "";
-        if (weightEl) weightEl.textContent = data.avgWeight != null ? `${data.avgWeight} ק"ג` : "";
+        if (!res.ok || !data || data.ok === false) return;
+        renderDistributions(data);
       } catch (err) {
-        console.error("[admin] loadAverages failed:", err);
+        console.error("[admin] loadDistributions failed:", err);
       }
+    }
+
+    const DIST_SERIES = [
+      { key: "female",  label: "נשים",     cls: "dist-bar--female" },
+      { key: "male",    label: "גברים",    cls: "dist-bar--male" },
+      { key: "unknown", label: "לא צוין", cls: "dist-bar--unknown" },
+    ];
+
+    /* Grouped bars: one column per bin, one bar per gender. Pure CSS (no chart
+       library). "Not stated" is drawn only when it has data, so the chart stays
+       two-sided once everyone answers the gender question. */
+    function distChartHTML(title, unit, bins, labelOf) {
+      if (!bins.length) return "";
+      const series = DIST_SERIES.filter((s) => bins.some((b) => b[s.key] > 0) || s.key !== "unknown");
+      const max = Math.max(1, ...bins.map((b) => Math.max(...series.map((s) => b[s.key]))));
+      const cols = bins.map((b) => {
+        const bars = series.map((s) => {
+          const n = b[s.key];
+          return `<span class="dist-bar ${s.cls}" style="height:${(n / max) * 100}%" ` +
+                 `title="${esc(s.label)}: ${n}"></span>`;
+        }).join("");
+        return `<div class="dist-col"><div class="dist-bars">${bars}</div>` +
+               `<span class="dist-x">${esc(labelOf(b))}</span></div>`;
+      }).join("");
+      const legend = series.map((s) =>
+        `<span class="dist-legend__item"><i class="dist-swatch ${s.cls}"></i>${esc(s.label)}</span>`).join("");
+      return `<h3 class="card__subtitle">${esc(title)} <span class="rank-item__sub">${esc(unit)}</span></h3>` +
+             `<div class="dist-legend">${legend}</div><div class="dist-chart" dir="ltr">${cols}</div>`;
+    }
+
+    function renderDistributions(d) {
+      const g = d.genders || {};
+      const sum = $("distSummary");
+      if (sum) {
+        sum.innerHTML = [
+          ["נשים", g.female || 0], ["גברים", g.male || 0],
+          ["לא צוין", g.unknown || 0], ["סה\"כ לקוחות", d.users || 0],
+        ].map(([l, n]) => `<div class="avg-card"><span class="avg-num">${n}</span><span class="avg-label">${l}</span></div>`).join("");
+      }
+      const charts = $("distCharts");
+      const hasData = (d.height?.bins?.length || d.weight?.bins?.length || d.sizes?.length);
+      const empty = $("distEmpty");
+      if (empty) empty.hidden = !!hasData;
+      if (!charts) return;
+      charts.innerHTML = hasData
+        ? distChartHTML("התפלגות גובה", 'ס"מ', d.height.bins, (b) => b.from) +
+          distChartHTML("התפלגות משקל", 'ק"ג', d.weight.bins, (b) => b.from) +
+          distChartHTML("מידות מומלצות", "מספר סשנים", (d.sizes || []), (b) => b.size)
+        : "";
     }
 
     /* size hesitation - GET /api/admin/size-hesitation (lib/size-hesitation.js

@@ -134,6 +134,16 @@
                  30+ day-stale profile forces this form open (see routeUser/
                  showSizeForm in app.js). Hidden the rest of the time. -->
             <p id="measurementsRefreshNotice" class="measurements-refresh-notice" hidden>עדכן את המידות שלך - עבר חודש מהפעם האחרונה</p>
+            <!-- ░░ Gender — optional, never blocks the size calculation. Stored as
+                 'male' | 'female' (users.gender / sessions.gender, supabase_setup_v10.sql)
+                 so the admin can split height/weight/size distributions. ░░ -->
+            <div class="form-group">
+                <span class="gender-label" id="genderLabel">מגדר <span class="optional">(לא חובה)</span></span>
+                <div class="gender-options" role="radiogroup" aria-labelledby="genderLabel">
+                    <label class="gender-option"><input type="radio" name="gender" value="female"><span>אישה</span></label>
+                    <label class="gender-option"><input type="radio" name="gender" value="male"><span>גבר</span></label>
+                </div>
+            </div>
             <!-- ░░ Mandatory inputs — always visible (idle state) ░░ -->
             <div class="form-group">
                 <label for="height"><span class="required">*</span>גובה (בס"מ):</label>

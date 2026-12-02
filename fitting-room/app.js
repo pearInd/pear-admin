@@ -724,7 +724,7 @@ function onMeasurementKeydown(e) {
   const nextBtn = $("btn-next-screen");
   if (nextBtn && !nextBtn.disabled) { onSizeFormContinue(); return; }
 
-  const inputs = [...document.querySelectorAll("#sizeForm input")]
+  const inputs = [...document.querySelectorAll("#sizeForm input:not([type=radio])")]
     // visible inputs only — and skip the optional panel while it's collapsed
     // (visibility:hidden keeps offsetParent set, so check the panel state too).
     .filter((el) => el.offsetParent !== null && !el.closest(".optional-fields:not(.is-expanded)"));
@@ -3591,6 +3591,7 @@ function showSizeForm(opts) {
   if (PEAR_USER) {
     const setIf = (id, v) => { const el = $(id); if (el && v != null && v !== "" && !el.value) el.value = String(v); };
     setIf("height", PEAR_USER.height); setIf("weight", PEAR_USER.weight);
+    if (PEAR_USER.gender && !getGender()) setGender(PEAR_USER.gender);
   }
   try { calculateSize(); } catch {}
 }
@@ -3634,16 +3635,31 @@ function routeUser(user) {
  * as the last-measurements date. No-op (resolves immediately) when there's no
  * logged-in device profile to attach it to (e.g. demo mode, or infra-failure
  * fallback where the session was never linked to a server profile). */
+/* Gender is an optional radio on the size form: 'male' | 'female', or null when
+ * the shopper skipped it. Never part of the size calculation or its gating. */
+function getGender() {
+  const el = document.querySelector('#sizeForm input[name="gender"]:checked');
+  return el ? el.value : null;
+}
+function setGender(g) {
+  const el = document.querySelector(`#sizeForm input[name="gender"][value="${g}"]`);
+  if (el) el.checked = true;
+}
+
 async function persistMeasurementsIfLoggedIn(height, weight) {
   if (!PEAR_USER_ID) return;
   try {
+    const gender = getGender();
     await fetch(`/api/users/${encodeURIComponent(getDeviceId())}`, {
       method:  "PATCH",
       headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ height, weight }),
+      body:    JSON.stringify(gender ? { height, weight, gender } : { height, weight }),
     });
     stampMeasurementsDate();
-    if (PEAR_USER) { PEAR_USER.height = Number(height); PEAR_USER.weight = Number(weight); }
+    if (PEAR_USER) {
+      PEAR_USER.height = Number(height); PEAR_USER.weight = Number(weight);
+      if (gender) PEAR_USER.gender = gender;
+    }
     updateProfileButton();
   } catch (err) {
     console.error("[PEAR] measurements PATCH failed:", err?.message);
@@ -3917,6 +3933,7 @@ function logSessionMeasurements(item, size) {
     userId:      PEAR_USER_ID,        // links this session to the remembered user
     garmentId:   item?.id   || "",
     garmentName: item?.name || "",
+    gender:      getGender(),         // 'male' | 'female' | null (optional)
     size:        size       || "",   // calculated size
     measurements,                    // ← object with ALL entered measurements
     ...measurements,                 // ← flat fields kept for the Sheets schema

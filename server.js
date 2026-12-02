@@ -29,6 +29,7 @@ import { logTryOn } from "./lib/sheets.js";
 import { authSupabase, appSupabase } from "./lib/supabase.js";
 import { parsePairs, resolveScope, deriveStoreName, effectiveStore } from "./lib/store-scope.js";
 import { summarizeSizeHesitation } from "./lib/size-hesitation.js";
+import { buildDistributions } from "./lib/distributions.js";
 
 logTryOn({ garmentName: "Local Test Shirt", size: "XL" }).catch(e => console.error("Sheets test failed:", e.message));
 
@@ -738,6 +739,13 @@ async function saveSessionLog(entry) {
   const { error } = await appSupabase.from("sessions").insert([entry]);
   if (!error) return null;
 
+  if ((error.code === "PGRST204" || error.code === "42703" || /gender/.test(error.message || "")) &&
+      "gender" in entry && /gender/.test(error.message || "")) {
+    console.warn("[sessions] sessions.gender is missing — saving this row without it. Apply supabase_setup_v10.sql.");
+    const { gender, ...withoutGender } = entry;
+    return saveSessionLog(withoutGender);
+  }
+
   const missingColumn =
     error.code === "PGRST204" ||
     error.code === "42703" ||
@@ -835,7 +843,7 @@ function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, name: u.name, email: u.email,
-    height: u.height, weight: u.weight,
+    height: u.height, weight: u.weight, gender: u.gender ?? null,
     created_at: u.created_at,
   };
 }
@@ -1046,10 +1054,15 @@ async function updateUserMeasurements(req, res) {
     const user = await findUserByDeviceId(deviceId);
     if (!user) return res.status(404).json({ ok: false, error: "not_found" });
 
-    const { error } = await appSupabase
-      .from("users")
-      .update({ height, weight })
-      .eq("id", user.id);
+    const patch = { height, weight };
+    const gender = normalizeGender(req.body?.gender);
+    if (gender) patch.gender = gender;
+    let { error } = await appSupabase.from("users").update(patch).eq("id", user.id);
+    if (error && "gender" in patch && /gender/.test(error.message || "")) {
+      console.warn("[users] users.gender is missing — saving measurements without it. Apply supabase_setup_v10.sql.");
+      delete patch.gender;
+      ({ error } = await appSupabase.from("users").update(patch).eq("id", user.id));
+    }
     if (error) throw new Error(error.message);
 
     console.log(`[users] measurements updated for user ${user.id} (device "${deviceId}")`);
@@ -1153,6 +1166,64 @@ async function getAverageMeasurements(req, res) {
 
 app.get("/api/admin/stats/averages", requireAdminAuth, getAverageMeasurements);
 
+/* GET /api/admin/stats/distributions - admin-only. Height / weight / size
+   distributions split by gender (lib/distributions.js), replacing the single
+   average numbers. Heights and weights come from users (the current-measurement
+   source of truth); sizes are counted per session. A session's gender falls back
+   to its user's, so shoppers who answered once are counted on every try-on.
+   Store scoping mirrors getAverageMeasurements: a merchant sees only the users
+   who have a session in their store. */
+async function fetchAllRows(build, pageSize = 1000, maxRows = 50000) {
+  const out = [];
+  for (let from = 0; from < maxRows; from += pageSize) {
+    const { data, error } = await build().range(from, from + pageSize - 1);
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return out;
+}
+
+async function getDistributions(req, res) {
+  if (storageUnavailable(res)) return;
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  try {
+    const store = effectiveStore(req.storeScope, req.query.store_name);
+
+    /* Both selects ask for `gender`; before supabase_setup_v10.sql runs the column
+       does not exist, so retry without it and report everyone as "unknown". */
+    const read = async (table, cols, filter) => {
+      const run = (c) => fetchAllRows(() => filter(appSupabase.from(table).select(c)));
+      try { return await run(cols); }
+      catch (err) {
+        if (!/gender/.test(err?.message || "")) throw err;
+        return run(cols.replace(/,?\s*gender/, ""));
+      }
+    };
+
+    const sessions = await read("sessions", "user_id, size, gender",
+      (q) => (store ? q.eq("store_name", store) : q));
+    let users = await read("users", "id, height, weight, gender", (q) => q);
+
+    if (store) {
+      const ids = new Set(sessions.map((s) => s.user_id).filter(Boolean));
+      users = users.filter((u) => ids.has(u.id));
+    }
+    const genderOf = new Map(users.map((u) => [u.id, u.gender]));
+    const sessionsWithGender = sessions.map((s) => ({
+      size: s.size,
+      gender: s.gender || genderOf.get(s.user_id) || null,
+    }));
+
+    res.json({ ok: true, ...buildDistributions({ users, sessions: sessionsWithGender }) });
+  } catch (err) {
+    console.error("[admin/stats/distributions] read failed:", err?.message);
+    res.status(500).json({ ok: false, error: err?.message });
+  }
+}
+
+app.get("/api/admin/stats/distributions", requireAdminAuth, getDistributions);
+
 /* ── Size hesitation - GET /api/admin/size-hesitation (2026-11-25) ───────────────
    Which sizes shoppers switch between in the fitting room and which they end on.
    Rows come from `room_events` (supabase_setup_v9.sql), written by the room through
@@ -1221,6 +1292,13 @@ app.get("/api/admin/size-hesitation", requireAdminAuth, getSizeHesitation);
    resolve to FOX without needing an entry each. */
 const STORE_DOMAINS = parsePairs(process.env.STORE_DOMAINS);
 
+/* Gender is optional: only 'male' / 'female' are stored, anything else is null
+   ("not stated"). Kept strict so the admin distributions never see free text. */
+function normalizeGender(v) {
+  const g = String(v == null ? "" : v).trim().toLowerCase();
+  return g === "male" || g === "female" ? g : null;
+}
+
 /* saveSession tags each new row with deriveStoreName() — explicit field, then
    garment-URL host, then 'unassigned'. The rule and its rationale live in
    lib/store-scope.js, next to the tests that pin it. */
@@ -1240,6 +1318,7 @@ async function saveSession(req, res) {
     chest:         n(pick(b.chest,     m.chest)),
     waist:         n(pick(b.waist,     m.waist)),
     legs:          n(pick(b.legs,      m.legs)),
+    gender:        normalizeGender(pick(b.gender, m.gender)),
     size:          str(b.size,         8),
     garment_id:    str(b.garmentId,    64),
     garment_name:  str(b.garmentName,  80),
