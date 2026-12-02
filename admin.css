@@ -1,59 +1,69 @@
 /* =============================================================================
-   PEAR · Admin Dashboard - matched to the fitting-room "Liquid Glass" aesthetic
+   PEAR · Admin Dashboard - styled to match https://platform.pear-ai.io
    -----------------------------------------------------------------------------
-   COLORS ARE NOT RE-INVENTED HERE. The :root block below is copied verbatim from
-   fitting-room/style.css so the admin dashboard draws from the exact same palette.
-   The visible accent is the pear/sage green rgb(141, 182, 0) = #8db600, which the
-   fitting room exposes through --pear-soft/tint/ring/glow and its gradient washes.
-   This file handles layout / structure; every colour resolves to a fitting-room var.
+   Tokens are taken from the platform site: warm beige paper, onyx ink, pear green
+   (#9BB53A) as the single accent, Inter Tight / Heebo for text, JetBrains Mono for
+   small uppercase labels, pill buttons, 22px cards with soft hairline borders.
+   The older variable names (--pear-green, --glass, --ink ...) are kept and
+   re-pointed at those tokens, so every component below inherits the new look.
    ============================================================================= */
 
 :root {
-  /* ── pear-green accent (the only colour) ── */
-  --pear:        #1a1a1c;   /* signature pear green - fills / borders / glow */
-  --pear-deep:   #0a0a0b;   /* darker pear - text on light glass */
-  --pear-soft:   rgba(141, 182, 0, .12);
-  --pear-tint:   rgba(141, 182, 0, .16);
-  --pear-ring:   rgba(141, 182, 0, .22);
-  --pear-glow:   rgba(141, 182, 0, .50);
+  /* platform.pear-ai.io tokens */
+  --pa-beige:       #F4F1EA;
+  --pa-beige-deep:  #EFECE4;
+  --pa-beige-shade: #E5E1D6;
+  --pa-onyx:        #0D0D0D;
+  --pa-onyx-soft:   #17171A;
+  --pa-pear:        #9BB53A;
+  --pa-pear-deep:   #8EA633;
+  --pa-hair:        rgba(13, 13, 13, .08);
+  --pa-hair-soft:   rgba(13, 13, 13, .05);
+  --pa-lift-1: 0 1px 2px rgba(13,13,13,.03), 0 8px 24px -12px rgba(13,13,13,.10);
+  --pa-lift-2: 0 2px 4px rgba(13,13,13,.03), 0 18px 48px -20px rgba(13,13,13,.16);
+  --pa-sans: 'Inter Tight', 'Heebo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  --pa-serif: 'Playfair Display', 'Instrument Serif', Georgia, serif;
+  --pa-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --pa-ease: cubic-bezier(.16, 1, .3, 1);
 
-  /* solid form of the rgb(141,182,0) pear green already used above - for
-     numbers / bars / accents that need a full-opacity fill (not a new colour). */
-  --pear-green:  #8db600;
+  /* legacy names used throughout this file, re-pointed at the tokens above */
+  --pear:        var(--pa-onyx);
+  --pear-deep:   var(--pa-onyx);
+  --pear-soft:   rgba(155, 181, 58, .12);
+  --pear-tint:   rgba(155, 181, 58, .18);
+  --pear-ring:   rgba(155, 181, 58, .35);
+  --pear-glow:   rgba(155, 181, 58, .35);
+  --pear-green:  var(--pa-pear);
 
-  /* ── monochrome ink scale ── */
-  --ink:        #0a0a0b;   /* headings / strong ink */
-  --text:       #1a1a1c;
-  --muted:      #6b6b70;
-  --muted-2:    #9a9aa0;
+  --ink:        var(--pa-onyx);
+  --text:       var(--pa-onyx);
+  --muted:      rgba(13, 13, 13, .55);
+  --muted-2:    rgba(13, 13, 13, .38);
 
-  /* ── glass surfaces ── */
-  --glass:        rgba(255, 255, 255, .45);
-  --glass-strong: rgba(255, 255, 255, .62);
-  --glass-soft:   rgba(255, 255, 255, .30);
-  --glass-dark:   rgba(16, 16, 18, .62);
-  --glass-border: rgba(255, 255, 255, .55);
-  --glass-line:   rgba(0, 0, 0, .10);
+  --glass:        #FFFFFF;
+  --glass-strong: #FFFFFF;
+  --glass-soft:   var(--pa-beige-deep);
+  --glass-dark:   var(--pa-onyx-soft);
+  --glass-border: var(--pa-hair);
+  --glass-line:   var(--pa-hair);
 
-  --blur:       blur(20px) saturate(180%);
-  --blur-lg:    blur(34px) saturate(180%);
+  --blur:       none;
+  --blur-lg:    none;
 
-  --bg:         #f2f2f3;
-  --bg-soft:    rgba(255, 255, 255, .42);
+  --bg:         var(--pa-beige);
+  --bg-soft:    rgba(239, 236, 228, .55);
 
-  --radius:     22px;
-  --radius-sm:  16px;
-  --radius-lg:  26px;
+  --radius:     18px;
+  --radius-sm:  12px;
+  --radius-lg:  22px;
   --pill:       9999px;
 
-  /* ── soft, deep, multi-layered ambient shadows (neutral) ── */
-  --shadow:      0 8px 32px rgba(0, 0, 0, .08);
-  --shadow-soft: 0 4px 18px rgba(0, 0, 0, .06);
-  --shadow-lift: 0 22px 60px rgba(0, 0, 0, .16), 0 6px 18px rgba(0, 0, 0, .08);
-  --shadow-pear: 0 12px 36px rgba(141, 182, 0, .26);
+  --shadow:      var(--pa-lift-1);
+  --shadow-soft: 0 1px 2px rgba(13, 13, 13, .04);
+  --shadow-lift: var(--pa-lift-2);
+  --shadow-pear: 0 12px 36px rgba(155, 181, 58, .26);
 
-  /* signature fluid easing */
-  --ease:       cubic-bezier(.16, 1, .3, 1);
+  --ease:       var(--pa-ease);
 }
 
 * { box-sizing: border-box; }
@@ -61,57 +71,20 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  background: var(--pa-beige);
+  color: var(--pa-onyx);
+  font-family: var(--pa-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-
-/* ── ambient backdrop - identical soft grey light + faint pear-green wash ─── */
-body {
-  position: relative;
-  min-height: 100vh;
-  background:
-    radial-gradient(1200px 800px at 82% -8%,  rgba(141, 182, 0, .14), transparent 60%),
-    radial-gradient(1000px 720px at -6% 12%,  rgba(0, 0, 0, .05),     transparent 58%),
-    radial-gradient(900px 900px  at 50% 118%, rgba(141, 182, 0, .08), transparent 60%),
-    linear-gradient(180deg, #f7f7f6 0%, #eeeeec 48%, #f3f3f2 100%);
-  background-attachment: fixed;
-  overflow-x: hidden;
-}
-/* slow-drifting frosted orbs - the same organic motion beneath the glass */
-body::before,
-body::after {
-  content: "";
-  position: fixed;
-  z-index: 0;
-  border-radius: 50%;
-  filter: blur(60px);
-  opacity: .5;
-  pointer-events: none;
-}
-body::before {
-  width: 46vmax; height: 46vmax;
-  top: -14vmax; inset-inline-end: -12vmax;
-  background: radial-gradient(circle at 30% 30%, rgba(141, 182, 0, .42), transparent 65%);
-  animation: orbDrift 22s var(--ease) infinite alternate;
-}
-body::after {
-  width: 40vmax; height: 40vmax;
-  bottom: -16vmax; inset-inline-start: -10vmax;
-  background: radial-gradient(circle at 60% 40%, rgba(0, 0, 0, .14), transparent 65%);
-  animation: orbDrift 28s var(--ease) infinite alternate-reverse;
-}
-@keyframes orbDrift {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to   { transform: translate3d(-4vmax, 4vmax, 0) scale(1.12); }
-}
+body { position: relative; min-height: 100vh; overflow-x: hidden; }
+::selection { background: var(--pa-pear); color: var(--pa-onyx); }
 
 h1, h2, h3, h4 {
-  font-family: "Urbanist", "Inter", sans-serif;
-  letter-spacing: -.015em;
-  color: var(--ink);
+  font-family: var(--pa-sans);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  color: var(--pa-onyx);
 }
 
 /* ── Dashboard shell ──────────────────────────────────────────────────────── */
@@ -144,7 +117,7 @@ h1, h2, h3, h4 {
 .dash-top__brand { display: flex; align-items: baseline; gap: 12px; }
 .dash-top__mark {
   position: relative;
-  font-family: "Urbanist", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 900;
   font-size: 1.5rem;
   letter-spacing: .04em;
@@ -172,7 +145,7 @@ h1, h2, h3, h4 {
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
   color: var(--ink);
-  font-family: "Inter", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 700;
   font-size: .9rem;
   cursor: pointer;
@@ -222,7 +195,7 @@ h1, h2, h3, h4 {
   box-shadow: 0 0 0 4px var(--pear-ring), var(--shadow-soft);
 }
 .store-filter__label {
-  font-family: "Inter", sans-serif;
+  font-family: var(--pa-sans);
   font-size: .7rem;
   font-weight: 700;
   letter-spacing: .08em;
@@ -238,7 +211,7 @@ h1, h2, h3, h4 {
   /* Right padding leaves room for the caret drawn below. */
   padding: 6px 30px 6px 4px;
   color: var(--ink);
-  font-family: "Inter", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 700;
   font-size: .9rem;
   cursor: pointer;
@@ -278,7 +251,7 @@ h1, h2, h3, h4 {
   align-items: center;
   gap: 11px;
   margin: 0 0 20px;
-  font-family: "Urbanist", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 800;
   font-size: 1.25rem;
   color: var(--ink);
@@ -311,7 +284,7 @@ h1, h2, h3, h4 {
 .stat-card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
 .stat-card__num {
   display: block;
-  font-family: "Urbanist", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 900;
   font-size: 2.6rem;
   line-height: 1;
@@ -336,7 +309,7 @@ h1, h2, h3, h4 {
 }
 .data-table thead th {
   text-align: left;
-  font-family: "Inter", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 700;
   font-size: .7rem;
   letter-spacing: .1em;
@@ -415,7 +388,7 @@ h1, h2, h3, h4 {
   min-width: 0;
 }
 .rank-item__rank {
-  font-family: "Urbanist", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 900;
   color: var(--pear-deep);
   margin-inline-end: 12px;
@@ -425,7 +398,7 @@ h1, h2, h3, h4 {
 .rank-item__count {
   position: relative;
   z-index: 1;
-  font-family: "Urbanist", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 800;
   color: var(--pear-deep);
   white-space: nowrap;
@@ -457,7 +430,7 @@ h1, h2, h3, h4 {
 }
 .full-page-title {
   margin: 0;
-  font-family: "Urbanist", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 800;
   font-size: 1.4rem;
   color: var(--ink);
@@ -550,7 +523,7 @@ h1, h2, h3, h4 {
 }
 
 .login-brand {
-  font-family: "Urbanist", sans-serif;
+  font-family: var(--pa-sans);
   font-weight: 900;
   font-size: 2.2rem;
   letter-spacing: .08em;
@@ -593,7 +566,7 @@ h1, h2, h3, h4 {
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
   color: var(--ink);
-  font-family: "Inter", sans-serif;
+  font-family: var(--pa-sans);
   font-size: .95rem;
   outline: none;
   transition: border-color .25s var(--ease), box-shadow .25s var(--ease);
@@ -658,7 +631,7 @@ h1, h2, h3, h4 {
   background: none;
   border: none;
   padding: 4px;
-  font-family: "Inter", sans-serif;
+  font-family: var(--pa-sans);
   font-size: .85rem;
   font-weight: 600;
   color: var(--muted);
@@ -728,3 +701,144 @@ h1, h2, h3, h4 {
 .stat-row--four { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 900px) { .stat-row--four { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 560px) { .stat-row--four { grid-template-columns: 1fr; } }
+
+
+/* =============================================================================
+   platform.pear-ai.io theme layer (2026-12-02) - wins over the rules above
+   ============================================================================= */
+
+/* header: floating pill bar with the PEAR logo + serif wordmark */
+.dash-top {
+  background: rgba(255, 255, 255, .78);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid var(--pa-hair);
+  border-radius: var(--pill);
+  box-shadow: var(--pa-lift-1);
+  padding: 10px 14px 10px 22px;
+  position: sticky; top: 12px; z-index: 20;
+}
+.dash-top__brand { align-items: center; gap: 12px; }
+.dash-top__logo { height: 30px; width: auto; display: block; }
+.dash-top__mark {
+  font-family: var(--pa-serif);
+  font-weight: 700; font-size: 1.35rem; letter-spacing: .06em;
+  color: var(--pa-onyx); padding-inline-end: 0;
+}
+.dash-top__mark::after { display: none; }
+.dash-top__sub {
+  font-family: var(--pa-mono); font-size: .68rem; font-weight: 500;
+  letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+  padding-inline-start: 12px; border-inline-start: 1px solid var(--pa-hair);
+}
+
+/* buttons: mono uppercase pills; Refresh / Login are the solid onyx primary */
+.dash-btn {
+  font-family: var(--pa-mono);
+  font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  padding: 11px 18px;
+  background: #fff; color: var(--pa-onyx);
+  border: 1px solid var(--pa-hair);
+  box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.dash-btn:hover {
+  transform: none; background: var(--pa-beige-deep);
+  border-color: var(--pa-ink-20, rgba(13,13,13,.2)); box-shadow: none;
+}
+#refreshBtn, .login-submit {
+  background: var(--pa-onyx); color: var(--pa-beige); border-color: var(--pa-onyx);
+}
+#refreshBtn:hover, .login-submit:hover {
+  background: var(--pa-pear); color: var(--pa-onyx); border-color: var(--pa-pear);
+  box-shadow: 0 10px 26px -10px var(--pa-pear);
+}
+.dash-btn:focus-visible { box-shadow: 0 0 0 4px var(--pear-ring); }
+.full-page-trigger { margin-top: 18px; }
+
+.store-filter { background: #fff; border-color: var(--pa-hair); box-shadow: none; }
+.store-filter__label, .store-filter__select { font-family: var(--pa-mono); }
+
+/* cards: paper-white panels, hairline border, soft lift */
+.card {
+  background: #fff;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  border: 1px solid var(--pa-hair);
+  border-radius: var(--pa-radius, 22px);
+  box-shadow: var(--pa-lift-1);
+}
+.card__title { font-weight: 700; font-size: 1.3rem; letter-spacing: -.02em; }
+.card__title::before { width: 8px; height: 8px; box-shadow: 0 0 0 4px var(--pear-soft); }
+.card__subtitle { font-family: var(--pa-sans); color: var(--pa-onyx); }
+
+/* stat tiles */
+.stat-card, .avg-card {
+  background: var(--pa-beige);
+  border: 1px solid var(--pa-hair-soft);
+  box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.stat-card:hover { transform: none; box-shadow: none; border-color: var(--pa-hair); }
+.stat-card__num, .avg-num {
+  font-family: var(--pa-sans); font-weight: 700; letter-spacing: -.03em;
+  color: var(--pa-onyx);
+}
+.stat-card__label, .avg-label {
+  font-family: var(--pa-mono); font-weight: 500; font-size: .68rem; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+/* tables */
+.data-table thead th {
+  font-family: var(--pa-mono); font-weight: 500; font-size: .66rem; letter-spacing: .12em;
+  color: var(--muted); background: var(--pa-beige);
+}
+.data-table tbody tr:nth-child(even) { background: transparent; }
+.data-table tbody tr:hover { background: var(--pa-beige); }
+.cell-id { font-family: var(--pa-mono); }
+
+/* badges + ranked lists */
+.size-badge {
+  font-family: var(--pa-mono); font-weight: 700; font-size: .72rem;
+  background: var(--pa-beige); border: 1px solid var(--pa-hair); color: var(--pa-onyx);
+}
+.rank-item {
+  background: var(--pa-beige); border: 1px solid var(--pa-hair-soft); box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.rank-item__bar { background: linear-gradient(90deg, rgba(155,181,58,.22), rgba(155,181,58,.38)); }
+.rank-item__rank, .rank-item__count { font-family: var(--pa-mono); color: var(--pa-onyx); }
+
+/* distribution charts: pear green (women) vs onyx (men) vs sand (not stated) */
+.dist-bar--female  { background: var(--pa-pear); }
+.dist-bar--male    { background: var(--pa-onyx); }
+.dist-bar--unknown { background: var(--pa-beige-shade); }
+.dist-legend, .dist-x { font-family: var(--pa-mono); font-size: .68rem; letter-spacing: .06em; }
+.dist-bar { border-radius: 4px 4px 0 0; }
+
+/* login */
+.login-card {
+  background: #fff; border: 1px solid var(--pa-hair); border-radius: 28px;
+  box-shadow: var(--pa-lift-2);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.login-logo { height: 52px; width: auto; display: block; margin: 0 auto -4px; }
+.login-brand {
+  font-family: var(--pa-serif); font-weight: 700; letter-spacing: .1em;
+  color: var(--pa-onyx); font-size: 1.9rem;
+}
+.login-brand::after { display: none; }
+.login-subtitle { font-family: var(--pa-mono); font-weight: 500; font-size: .68rem; letter-spacing: .14em; }
+.login-field input { background: var(--pa-beige); border: 1px solid var(--pa-hair); border-radius: var(--pill); }
+.login-field input:focus { border-color: var(--pa-pear); box-shadow: 0 0 0 4px var(--pear-ring); outline: none; }
+
+@media (max-width: 640px) {
+  .dash-top { border-radius: 28px; padding: 12px 14px; }
+  .dash-top__sub { display: none; }
+}
+
+/* Hebrew-labelled buttons read better in the sans face than in the mono one */
+.full-page-trigger, .login-submit, .login-back {
+  font-family: var(--pa-sans); font-size: .85rem; font-weight: 600;
+  letter-spacing: 0; text-transform: none;
+}

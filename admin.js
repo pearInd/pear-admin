@@ -195,6 +195,7 @@
     return `
     <div id="loginView" class="login-view">
       <div class="login-card">
+        <img class="login-logo" src="pear-logo.png" alt="" width="36" height="52">
         <div class="login-brand">PEAR</div>
         <p class="login-subtitle">Admin Dashboard</p>
 
@@ -222,6 +223,7 @@
 
       <header class="dash-top">
         <div class="dash-top__brand">
+          <img class="dash-top__logo" src="pear-logo.png" alt="" width="21" height="30">
           <span class="dash-top__mark">PEAR</span>
           <span class="dash-top__sub">Session Analytics</span>
         </div>
@@ -257,6 +259,13 @@
             <span class="stat-card__label">Garments Sized</span>
           </div>
         </div>
+      </section>
+
+      <section class="card" id="distributionsCard" dir="rtl">
+        <h2 class="card__title">התפלגות לקוחות לפי מגדר</h2>
+        <div id="distSummary" class="dist-summary"></div>
+        <div id="distCharts"></div>
+        <p id="distEmpty" class="empty" hidden>אין עדיין נתוני מדידות.</p>
       </section>
 
       <section class="card">
@@ -395,12 +404,6 @@
         <p id="dashError"  class="error" role="alert" hidden></p>
       </section>
 
-      <div class="section-card" id="distributionsCard">
-        <h2 class="card__title">התפלגות לקוחות לפי מגדר</h2>
-        <div id="distSummary" class="dist-summary"></div>
-        <div id="distCharts"></div>
-        <p id="distEmpty" class="empty" hidden>אין עדיין נתוני מדידות.</p>
-      </div>
 
     </main>
 
@@ -658,6 +661,7 @@
     return `
     <div id="resetView" class="login-view">
       <div class="login-card">
+        <img class="login-logo" src="pear-logo.png" alt="" width="36" height="52">
         <div class="login-brand">PEAR</div>
         <p class="login-subtitle">איפוס סיסמה</p>
 
