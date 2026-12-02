@@ -1201,9 +1201,9 @@ async function getDistributions(req, res) {
       }
     };
 
-    const sessions = await read("sessions", "user_id, size, gender",
-      (q) => (store ? q.eq("store_name", store) : q));
-    let users = await read("users", "id, height, weight, gender", (q) => q);
+    const sessions = await read("sessions", "user_id, size, gender, garment_name, created_at",
+      (q) => (store ? q.eq("store_name", store) : q).order("created_at", { ascending: false }));
+    let users = await read("users", "id, height, weight, gender", (q) => q.order("created_at", { ascending: false }));
 
     if (store) {
       const ids = new Set(sessions.map((s) => s.user_id).filter(Boolean));
@@ -1212,6 +1212,8 @@ async function getDistributions(req, res) {
     const genderOf = new Map(users.map((u) => [u.id, u.gender]));
     const sessionsWithGender = sessions.map((s) => ({
       size: s.size,
+      garment_name: s.garment_name,
+      created_at: s.created_at,
       gender: s.gender || genderOf.get(s.user_id) || null,
     }));
 

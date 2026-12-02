@@ -219,6 +219,25 @@
   /* ── Dashboard shell markup ─────────────────────────────────────────────── */
   function shellMarkup() {
     return `
+    <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="ניווט">
+      <div class="sidebar__brand">
+        <img src="pear-logo.png" alt="" width="26" height="37">
+        <span>PEAR</span>
+      </div>
+      <p class="sidebar__section">חדרים</p>
+      <nav class="sidebar__nav">
+        <button type="button" class="nav-item is-active" data-view="overview" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
+          <span><b>סקירה</b><small>Overview</small></span>
+        </button>
+        <button type="button" class="nav-item" data-view="analytics">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          <span><b>גרפים ואנליטיקה</b><small>Analytics</small></span>
+        </button>
+      </nav>
+      <p class="sidebar__foot">Admin Dashboard</p>
+    </aside>
     <main id="dashboardView" class="dashboard-view">
 
       <header class="dash-top">
@@ -227,6 +246,7 @@
           <span class="dash-top__mark">PEAR</span>
           <span class="dash-top__sub">Session Analytics</span>
         </div>
+        <h1 class="dash-top__title" id="viewTitle">סקירה</h1>
         <div class="dash-top__actions">
           <!-- Super-admins only. Stays hidden until GET /api/admin/whoami confirms
                the session has no store scope; a merchant never sees it, and the
@@ -243,6 +263,7 @@
         </div>
       </header>
 
+      <div id="viewOverview" class="view">
       <section class="card">
         <h2 class="card__title">Overview</h2>
         <div class="stat-row">
@@ -259,13 +280,6 @@
             <span class="stat-card__label">Garments Sized</span>
           </div>
         </div>
-      </section>
-
-      <section class="card" id="distributionsCard" dir="rtl">
-        <h2 class="card__title">התפלגות לקוחות לפי מגדר</h2>
-        <div id="distSummary" class="dist-summary"></div>
-        <div id="distCharts"></div>
-        <p id="distEmpty" class="empty" hidden>אין עדיין נתוני מדידות.</p>
       </section>
 
       <section class="card">
@@ -403,9 +417,14 @@
         <p id="emptyState" class="empty" hidden>No sessions logged yet.</p>
         <p id="dashError"  class="error" role="alert" hidden></p>
       </section>
+      </div>
 
+      <div id="viewAnalytics" class="view" hidden dir="rtl">
+        <div id="analyticsRoot" class="analytics"></div>
+      </div>
 
     </main>
+    </div>
 
     <div id="fullPageView" class="full-page-view" hidden>
       <div class="full-page-header">
@@ -943,6 +962,9 @@
   function startDashboard(accessToken) {
     const $ = (id) => document.getElementById(id);
 
+    /* Analytics room state: the two payloads PearCharts draws from. */
+    let lastDist = null, lastHes = null, currentView = "overview";
+
     /* Always re-reads session so auto-refreshed tokens are picked up. */
     async function currentToken() {
       const { data: { session } } = await adminSupabase.auth.getSession();
@@ -1360,8 +1382,41 @@
       }
     }
 
-    /* height / weight / size distributions split by gender -
-       GET /api/admin/stats/distributions (lib/distributions.js builds the bins) */
+    /* ── Rooms (sidebar) ─────────────────────────────────────────────────────
+       "overview" is the original dashboard; "analytics" is the chart room
+       (admin-charts.js). The choice lives in the URL hash so a refresh or a
+       shared link opens the same room. */
+    const VIEWS = {
+      overview:  { el: "viewOverview",  title: "סקירה" },
+      analytics: { el: "viewAnalytics", title: "גרפים ואנליטיקה" },
+    };
+
+    function renderAnalytics() {
+      if (!window.PearCharts) return;
+      window.PearCharts.render($("analyticsRoot"), { dist: lastDist, hes: lastHes });
+    }
+
+    function showView(name) {
+      if (!VIEWS[name]) name = "overview";
+      currentView = name;
+      Object.entries(VIEWS).forEach(([k, v]) => { const el = $(v.el); if (el) el.hidden = k !== name; });
+      document.querySelectorAll(".sidebar .nav-item").forEach((b) => {
+        const on = b.dataset.view === name;
+        b.classList.toggle("is-active", on);
+        if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+      });
+      const t = $("viewTitle"); if (t) t.textContent = VIEWS[name].title;
+      try { history.replaceState(null, "", name === "overview" ? location.pathname + location.search : "#" + name); } catch {}
+      if (name === "analytics") renderAnalytics();
+      window.scrollTo({ top: 0 });
+    }
+
+    document.querySelectorAll(".sidebar .nav-item").forEach((b) =>
+      b.addEventListener("click", () => showView(b.dataset.view)));
+    window.addEventListener("hashchange", () => showView(location.hash.replace("#", "")));
+
+    /* GET /api/admin/stats/distributions - everything the chart room draws
+       (lib/distributions.js builds the bins, daily series, top garments, dots). */
     async function loadDistributions() {
       try {
         const url = withStore("/api/admin/stats/distributions?_=" + Date.now());
@@ -1369,59 +1424,11 @@
         if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); return; }
         const data = await res.json().catch(() => null);
         if (!res.ok || !data || data.ok === false) return;
-        renderDistributions(data);
+        lastDist = data;
+        if (currentView === "analytics") renderAnalytics();
       } catch (err) {
         console.error("[admin] loadDistributions failed:", err);
       }
-    }
-
-    const DIST_SERIES = [
-      { key: "female",  label: "נשים",     cls: "dist-bar--female" },
-      { key: "male",    label: "גברים",    cls: "dist-bar--male" },
-      { key: "unknown", label: "לא צוין", cls: "dist-bar--unknown" },
-    ];
-
-    /* Grouped bars: one column per bin, one bar per gender. Pure CSS (no chart
-       library). "Not stated" is drawn only when it has data, so the chart stays
-       two-sided once everyone answers the gender question. */
-    function distChartHTML(title, unit, bins, labelOf) {
-      if (!bins.length) return "";
-      const series = DIST_SERIES.filter((s) => bins.some((b) => b[s.key] > 0) || s.key !== "unknown");
-      const max = Math.max(1, ...bins.map((b) => Math.max(...series.map((s) => b[s.key]))));
-      const cols = bins.map((b) => {
-        const bars = series.map((s) => {
-          const n = b[s.key];
-          return `<span class="dist-bar ${s.cls}" style="height:${(n / max) * 100}%" ` +
-                 `title="${esc(s.label)}: ${n}"></span>`;
-        }).join("");
-        return `<div class="dist-col"><div class="dist-bars">${bars}</div>` +
-               `<span class="dist-x">${esc(labelOf(b))}</span></div>`;
-      }).join("");
-      const legend = series.map((s) =>
-        `<span class="dist-legend__item"><i class="dist-swatch ${s.cls}"></i>${esc(s.label)}</span>`).join("");
-      return `<h3 class="card__subtitle">${esc(title)} <span class="rank-item__sub">${esc(unit)}</span></h3>` +
-             `<div class="dist-legend">${legend}</div><div class="dist-chart" dir="ltr">${cols}</div>`;
-    }
-
-    function renderDistributions(d) {
-      const g = d.genders || {};
-      const sum = $("distSummary");
-      if (sum) {
-        sum.innerHTML = [
-          ["נשים", g.female || 0], ["גברים", g.male || 0],
-          ["לא צוין", g.unknown || 0], ["סה\"כ לקוחות", d.users || 0],
-        ].map(([l, n]) => `<div class="avg-card"><span class="avg-num">${n}</span><span class="avg-label">${l}</span></div>`).join("");
-      }
-      const charts = $("distCharts");
-      const hasData = (d.height?.bins?.length || d.weight?.bins?.length || d.sizes?.length);
-      const empty = $("distEmpty");
-      if (empty) empty.hidden = !!hasData;
-      if (!charts) return;
-      charts.innerHTML = hasData
-        ? distChartHTML("התפלגות גובה", 'ס"מ', d.height.bins, (b) => b.from) +
-          distChartHTML("התפלגות משקל", 'ק"ג', d.weight.bins, (b) => b.from) +
-          distChartHTML("מידות מומלצות", "מספר סשנים", (d.sizes || []), (b) => b.size)
-        : "";
     }
 
     /* size hesitation - GET /api/admin/size-hesitation (lib/size-hesitation.js
@@ -1433,7 +1440,9 @@
         if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); return; }
         const data = await res.json().catch(() => null);
         if (!res.ok || !data || data.ok === false) return;
+        lastHes = data;
         renderSizeHesitation(data);
+        if (currentView === "analytics") renderAnalytics();
       } catch (err) {
         console.error("[admin] loadSizeHesitation failed:", err);
       }
@@ -1623,6 +1632,7 @@
     // dashboard paints once with the right data instead of rendering every store
     // and then visibly re-rendering filtered.
     initStoreFilter().finally(loadSessions);
+    showView(location.hash.replace("#", ""));
   }
 
   /* ── Entry point: check existing session, show login or dashboard ────────── */
