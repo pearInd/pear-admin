@@ -43,46 +43,42 @@
       `<div><h3>${esc(title)}</h3>${caption ? `<p>${esc(caption)}</p>` : ""}</div>${extra}</header>${body}</section>`;
   }
 
-  /* ── frame shared by the bar charts: viewBox, gridlines, y labels ─────────── */
-  const W = 640, H = 260, ML = 34, MR = 8, MT = 10, MB = 28;
-  const PW = W - ML - MR, PH = H - MT - MB;
-
-  function frame(max, inner, xLabels) {
-    let g = "";
-    for (let i = 0; i <= 4; i++) {
-      const y = MT + PH - (PH * i) / 4;
-      g += `<line x1="${ML}" x2="${W - MR}" y1="${y}" y2="${y}" stroke="${GRID}"${i === 0 ? ' stroke-width="1.5"' : ""}/>` +
-           `<text x="${ML - 8}" y="${y + 4}" text-anchor="end" fill="${INK}" font-size="11">${num((max * i) / 4)}</text>`;
+  /* ── HTML plot frame ───────────────────────────────────────────────────────
+     Charts are laid out in HTML/CSS with percentage geometry instead of a scaled
+     SVG viewBox. A viewBox scales its text with the card, so axis numbers grew and
+     shrank as the window resized; here every label is real text at a fixed size
+     and only the bars stretch. Numbers use tabular figures so they never jitter. */
+  function plot(max, columnsHTML, labels, opts = {}) {
+    let ticks = "";
+    for (let i = 4; i >= 0; i--) {
+      ticks += `<div class="ch-tick" style="bottom:${i * 25}%"><span>${num((max * i) / 4)}</span></div>`;
     }
-    return `<svg class="ch-svg" viewBox="0 0 ${W} ${H}" role="img" preserveAspectRatio="xMidYMid meet">${g}${inner}${xLabels}</svg>`;
+    const n = labels.length;
+    const every = Math.max(1, Math.ceil(n / (opts.maxLabels || 12)));
+    const xs = labels.map((l, i) =>
+      `<span class="ch-xl"${i % every ? ' data-hide="1"' : ""}>${esc(l)}</span>`).join("");
+    return `<div class="ch-plot" dir="ltr"><div class="ch-yaxis">${ticks}</div>` +
+      `<div class="ch-area"><div class="ch-cols" style="--n:${n}">${columnsHTML}</div></div>` +
+      `<div class="ch-xaxis" style="--n:${n}">${xs}</div></div>`;
   }
 
-  function xLabels(labels) {
-    const n = labels.length, step = Math.max(1, Math.ceil(n / Math.floor(PW / 44)));
-    const band = PW / n;
-    return labels.map((l, i) => i % step ? "" :
-      `<text x="${ML + band * i + band / 2}" y="${H - 8}" text-anchor="middle" fill="${INK}" font-size="11">${esc(l)}</text>`).join("");
-  }
+  const tip = (title, rows) =>
+    `<div class="ch-tip"><b>${esc(title)}</b>${rows.map(([k, v]) =>
+      `<span><i style="background:${COLORS[k]}"></i>${NAMES[k]}<em>${num(v)}</em></span>`).join("")}</div>`;
 
   /* ── grouped bars: one column per bucket, one bar per gender ──────────────── */
   function groupedBars(items, labelOf) {
     if (!items.length) return empty();
     const keys = activeSeries(items);
     const max = axisMax(Math.max(1, ...items.flatMap((i) => keys.map((k) => i[k] || 0))));
-    const n = items.length, band = PW / n;
-    const gw = Math.min(band * 0.8, keys.length * 20), bw = gw / keys.length;
-    let bars = "";
-    items.forEach((it, i) => {
-      const x0 = ML + band * i + (band - gw) / 2;
-      keys.forEach((k, j) => {
+    const cols = items.map((it, i) => {
+      const bars = keys.map((k) => {
         const v = it[k] || 0;
-        if (!v) return;
-        const h = (v / max) * PH;
-        bars += `<rect class="ch-bar" style="animation-delay:${Math.min(i * 18, 400)}ms" x="${x0 + j * bw + 1}" y="${MT + PH - h}" ` +
-          `width="${Math.max(2, bw - 2)}" height="${h}" rx="3" fill="${COLORS[k]}"><title>${esc(labelOf(it))} · ${NAMES[k]}: ${v}</title></rect>`;
-      });
-    });
-    return legend(keys) + frame(max, bars, xLabels(items.map(labelOf)));
+        return `<span class="ch-b" style="height:${(v / max) * 100}%;background:${COLORS[k]};animation-delay:${Math.min(i * 20, 400)}ms"></span>`;
+      }).join("");
+      return `<div class="ch-col ch-col--group">${bars}${tip(labelOf(it), keys.map((k) => [k, it[k] || 0]))}</div>`;
+    }).join("");
+    return legend(keys) + plot(max, cols, items.map(labelOf));
   }
 
   /* ── stacked columns (sessions per day) ───────────────────────────────────── */
@@ -90,20 +86,15 @@
     if (!items.length || !items.some((i) => sum(i) > 0)) return empty("אין עדיין סשנים בחודש האחרון");
     const keys = activeSeries(items);
     const max = axisMax(Math.max(1, ...items.map(sum)));
-    const n = items.length, band = PW / n, bw = Math.max(3, band * 0.68);
-    let bars = "";
-    items.forEach((it, i) => {
-      let y = MT + PH;
-      keys.forEach((k) => {
+    const cols = items.map((it, i) => {
+      const segs = keys.map((k) => {
         const v = it[k] || 0;
-        if (!v) return;
-        const h = (v / max) * PH;
-        y -= h;
-        bars += `<rect class="ch-bar" style="animation-delay:${Math.min(i * 12, 360)}ms" x="${ML + band * i + (band - bw) / 2}" y="${y}" ` +
-          `width="${bw}" height="${h}" rx="${Math.min(3, bw / 2)}" fill="${COLORS[k]}"><title>${esc(labelOf(it))} · ${NAMES[k]}: ${v}</title></rect>`;
-      });
-    });
-    return legend(keys) + frame(max, bars, xLabels(items.map(labelOf)));
+        return v ? `<span class="ch-s" style="height:${(v / max) * 100}%;background:${COLORS[k]}"></span>` : "";
+      }).join("");
+      return `<div class="ch-col ch-col--stack" style="animation-delay:${Math.min(i * 14, 420)}ms">` +
+        `<div class="ch-stack">${segs}</div>${tip(labelOf(it) + " · " + num(sum(it)), keys.map((k) => [k, it[k] || 0]))}</div>`;
+    }).join("");
+    return legend(keys) + plot(max, cols, items.map(labelOf), { maxLabels: 10 });
   }
 
   /* ── donut: gender split of all customers ─────────────────────────────────── */
@@ -126,31 +117,31 @@
       return `<li><i style="background:${COLORS[k]}"></i><span>${NAMES[k]}</span>` +
         `<b>${num(v)}</b><em>${Math.round((v / total) * 100)}%</em></li>`;
     }).join("");
-    return `<div class="ch-donut"><svg viewBox="0 0 200 200" role="img">${segs}` +
+    return `<div class="ch-donut"><svg viewBox="0 0 200 200" width="200" height="200" role="img">${segs}` +
       `<text x="100" y="100" text-anchor="middle" class="ch-donut__num">${num(total)}</text>` +
       `<text x="100" y="122" text-anchor="middle" class="ch-donut__cap">לקוחות</text></svg><ul>${rows}</ul></div>`;
   }
 
-  /* ── scatter: height x weight, one dot per customer ───────────────────────── */
+  /* ── scatter: height x weight, one dot per customer (HTML, % positioned) ─── */
   function scatter(points) {
     if (!points || !points.length) return empty("אין עדיין מדידות");
     const hs = points.map((p) => p.h), ws = points.map((p) => p.w);
     const x0 = Math.floor((Math.min(...hs) - 2) / 10) * 10, x1 = Math.ceil((Math.max(...hs) + 2) / 10) * 10;
     const y0 = Math.floor((Math.min(...ws) - 2) / 10) * 10, y1 = Math.ceil((Math.max(...ws) + 2) / 10) * 10;
-    const sx = (v) => ML + ((v - x0) / (x1 - x0 || 1)) * PW;
-    const sy = (v) => MT + PH - ((v - y0) / (y1 - y0 || 1)) * PH;
-    let grid = "";
-    for (let v = y0; v <= y1; v += 10)
-      grid += `<line x1="${ML}" x2="${W - MR}" y1="${sy(v)}" y2="${sy(v)}" stroke="${GRID}"/>` +
-              `<text x="${ML - 8}" y="${sy(v) + 4}" text-anchor="end" fill="${INK}" font-size="11">${v}</text>`;
-    for (let v = x0; v <= x1; v += 10)
-      grid += `<text x="${sx(v)}" y="${H - 8}" text-anchor="middle" fill="${INK}" font-size="11">${v}</text>`;
+    const px = (v) => ((v - x0) / (x1 - x0 || 1)) * 100;
+    const py = (v) => ((v - y0) / (y1 - y0 || 1)) * 100;
+    let yt = "", xt = "";
+    for (let v = y0; v <= y1; v += 10) yt += `<div class="ch-tick" style="bottom:${py(v)}%"><span>${v}</span></div>`;
+    for (let v = x0; v <= x1; v += 10) xt += `<span class="ch-xt" style="left:${px(v)}%">${v}</span>`;
     const order = ["unknown", "female", "male"];
     const dots = order.map((k) => points.filter((p) => p.g === k).map((p) =>
-      `<circle cx="${sx(p.h).toFixed(1)}" cy="${sy(p.w).toFixed(1)}" r="4" fill="${COLORS[k]}" fill-opacity=".62" ` +
-      `stroke="#fff" stroke-width="1"><title>${NAMES[k]} · ${p.h} ס"מ · ${p.w} ק"ג</title></circle>`).join("")).join("");
+      `<i class="ch-dot" style="left:${px(p.h).toFixed(2)}%;bottom:${py(p.w).toFixed(2)}%;background:${COLORS[k]}" ` +
+      `title="${NAMES[k]} · ${p.h} ס&quot;מ · ${p.w} ק&quot;ג"></i>`).join("")).join("");
     const keys = activeSeries(points.map((p) => ({ [p.g]: 1 })));
-    return legend(keys) + `<svg class="ch-svg" viewBox="0 0 ${W} ${H}" role="img">${grid}${dots}</svg>` +
+    return legend(keys) +
+      `<div class="ch-plot ch-plot--scatter" dir="ltr"><div class="ch-yaxis">${yt}</div>` +
+      `<div class="ch-area"><div class="ch-dots">${dots}</div></div>` +
+      `<div class="ch-xaxis ch-xaxis--abs">${xt}</div></div>` +
       `<div class="ch-axes"><span>גובה (ס"מ) ←</span><span>↑ משקל (ק"ג)</span></div>`;
   }
 
