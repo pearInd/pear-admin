@@ -235,6 +235,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span><b>גרפים ואנליטיקה</b><small>Analytics</small></span>
         </button>
+        <!-- Super-admins only: shown once whoami confirms it, like the store filter. -->
+        <button type="button" class="nav-item" data-view="brands" id="navBrands" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5 20 3M16 7l3 3"/></svg>
+          <span><b>מותגים</b><small>Brands</small></span>
+        </button>
       </nav>
       <p class="sidebar__foot">Admin Dashboard</p>
     </aside>
@@ -421,6 +426,10 @@
 
       <div id="viewAnalytics" class="view" hidden dir="rtl">
         <div id="analyticsRoot" class="analytics"></div>
+      </div>
+
+      <div id="viewBrands" class="view" hidden dir="rtl">
+        <div id="brandsRoot"></div>
       </div>
 
     </main>
@@ -990,6 +999,7 @@
     let selectedStore = "";      // super-admin's choice; "" = All Stores
     let merchantStore = "";      // a merchant's server-enforced store, for labelling
     let isSuperAdmin = false;
+    const wantedView = location.hash.replace("#", "");   // showView() rewrites the hash before whoami answers
 
     /* Read but NOT applied yet. Applying a remembered filter before the selector
        is proven to render would leave a super-admin looking at a silently
@@ -1054,6 +1064,10 @@
           syncClearButton();
           return;
         }
+
+        const navBrands = $("navBrands");
+        if (navBrands) navBrands.hidden = false;
+        if (wantedView === "brands") showView("brands");   // a refresh inside the Brands room
 
         const res = await authedFetch("/api/admin/stores?_=" + Date.now(), { cache: "no-store" });
         if (!res.ok) return;
@@ -1389,6 +1403,7 @@
     const VIEWS = {
       overview:  { el: "viewOverview",  title: "סקירה" },
       analytics: { el: "viewAnalytics", title: "גרפים ואנליטיקה" },
+      brands:    { el: "viewBrands",    title: "מותגים" },
     };
 
     function renderAnalytics() {
@@ -1397,7 +1412,7 @@
     }
 
     function showView(name) {
-      if (!VIEWS[name]) name = "overview";
+      if (!VIEWS[name] || (name === "brands" && !isSuperAdmin)) name = "overview";
       currentView = name;
       Object.entries(VIEWS).forEach(([k, v]) => { const el = $(v.el); if (el) el.hidden = k !== name; });
       document.querySelectorAll(".sidebar .nav-item").forEach((b) => {
@@ -1408,6 +1423,7 @@
       const t = $("viewTitle"); if (t) t.textContent = VIEWS[name].title;
       try { history.replaceState(null, "", name === "overview" ? location.pathname + location.search : "#" + name); } catch {}
       if (name === "analytics") renderAnalytics();
+      if (name === "brands" && window.PearBrands) window.PearBrands.open($("brandsRoot"), { authedFetch, esc });
       window.scrollTo({ top: 0 });
     }
 

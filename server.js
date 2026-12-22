@@ -30,6 +30,7 @@ import { authSupabase, appSupabase } from "./lib/supabase.js";
 import { parsePairs, resolveScope, deriveStoreName, effectiveStore } from "./lib/store-scope.js";
 import { summarizeSizeHesitation } from "./lib/size-hesitation.js";
 import { buildDistributions } from "./lib/distributions.js";
+import { mountBrandRoutes } from "./lib/brands.js";
 
 logTryOn({ garmentName: "Local Test Shirt", size: "XL" }).catch(e => console.error("Sheets test failed:", e.message));
 
@@ -1443,6 +1444,12 @@ app.get("/api/admin/stores", requireAdminAuth, requireSuperAdmin, async (_req, r
     console.error("[admin/stores] read failed:", err?.message);
     res.status(500).json({ ok: false, error: err?.message, stores: [], count: 0 });
   }
+});
+
+/* Brands: keys, allowed domains, limits and usage (lib/brands.js). SUPER-ADMIN ONLY: a
+   merchant must not read another store's key, or lift their own limit. */
+mountBrandRoutes(app, {
+  guards: [requireAdminAuth, requireSuperAdmin], db: appSupabase, fetchAllRows,
 });
 
 /* Authorization probe for the login screen. Sign-in itself is now plain

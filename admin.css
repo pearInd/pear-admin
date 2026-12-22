@@ -1110,3 +1110,30 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
   .dash-top { flex-wrap: wrap; }
   .dash-top__actions { flex-wrap: wrap; width: 100%; }
 }
+
+/* ── Brands room (admin-brands.js) ─────────────────────────────────────────── */
+.brand__head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.brand__head .card__title { margin: 0; }
+.brand__month { flex: 1; color: var(--muted); font-size: .9rem; }
+.brand__month.is-over { color: #A3341F; font-weight: 600; }
+.brand__state { padding: 2px 12px; border-radius: var(--pill); background: var(--pear-tint); font-size: .8rem; font-weight: 600; }
+.brand.is-off .brand__state { background: var(--pa-beige-shade); color: var(--muted); }
+.brand__field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.brand__label { flex: 0 0 84px; font-size: .85rem; color: var(--muted); }
+.brand__code { flex: 1 1 260px; min-width: 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--pa-beige); font-family: var(--pa-mono); font-size: .78rem; text-align: left; overflow-wrap: anywhere; }
+.brand__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 14px; }
+.brand__input { display: flex; flex-direction: column; gap: 6px; flex: 1 1 170px; font-size: .85rem; color: var(--muted); }
+.brand__input--wide { flex: 2 1 280px; }
+.brand__input input, .brand__input textarea { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--pa-hair); border-radius: var(--radius-sm); background: #fff; color: var(--ink); font: inherit; font-size: 1rem; resize: vertical; }
+.brand__input input:focus-visible, .brand__input textarea:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--pear-ring); }
+.brand__msg { min-height: 1.4em; margin: 8px 0 0; font-size: .9rem; color: #5C6E1C; }
+.brand__msg.is-bad { color: #A3341F; }
+.brand__warn { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius-sm); background: #FBEFD9; font-size: .88rem; }
+.brand__note { margin: 6px 0 0; font-size: .82rem; color: var(--muted); }
+.brand__usage summary { cursor: pointer; font-size: .92rem; font-weight: 600; }
+.brand__usage[open] summary { margin-bottom: 12px; }
+.brand__table th, .brand__table td { white-space: nowrap; }
+.nav-item[hidden] { display: none; }
+#brandsRoot { display: grid; gap: 18px; }
+#brandsRoot > * { margin: 0; min-width: 0; }
+.brand__table thead th { text-align: right; border-radius: 0 !important; }

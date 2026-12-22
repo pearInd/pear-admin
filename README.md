@@ -169,6 +169,15 @@ optional `?store_name=`, but it is honoured **only** for super-admins: a
 merchant's scope comes from their verified token and overrides the parameter
 outright (see `effectiveStore()` in [`lib/store-scope.js`](lib/store-scope.js)).
 
+### Brands (keys, allowed domains, limits)
+
+The **מותגים** room (super-admins only) manages the `brands` table that Pear's own
+server checks: each store's public key and embed snippet, the domains that may embed
+the fitting room, on/off, a monthly limit and the usage per day and kind. It needs
+`supabase_setup_v11.sql` in the APP project. Enforcement lives in the **Pear** project's
+env, not here: `BRAND_TOKEN_SECRET` (32+ characters) and `BRAND_ENFORCE=off|log|on`
+(default `log`: counts, never blocks).
+
 **Setup order matters.** Apply `supabase_setup_v8.sql` in the Supabase SQL editor,
 then verify:
 
