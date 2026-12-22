@@ -253,6 +253,15 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
+/* ── Shopper routes closed on this host ──────────────────────────────────────
+   This server still carries its old copies of the routes that cost money. They know
+   nothing about brand passes or monthly limits, so leaving them open is a way around
+   the guard on the product's server (app.pear-ai.io, Pear lib/brands.js), which is the
+   only one that answers them now. */
+app.all(["/api/realtime-token", "/api/tryon", "/api/classify-images"], (_req, res) =>
+  res.status(410).json({ error: "gone", message: "This route is served by the PEAR app, not the admin." })
+);
+
 /* ── SDK client (holds the permanent key - never sent to the browser) ─────── */
 let decart = null;
 if (API_KEY && /^(?:one)?dct_|^dct_last-/.test(API_KEY)) {

@@ -95,3 +95,10 @@ test("every brands route is super-admin only", () => {
   assert.equal(routes.length, 5);
   for (const r of routes) assert.match(r, /requireAdminAuth, requireSuperAdmin, brandsReady, /);
 });
+test("the shopper routes that cost money are closed here, ahead of their old handlers", () => {
+  const src = readFileSync(new URL("../server.js", import.meta.url), "utf8");
+  const gate = src.indexOf('app.all(["/api/realtime-token", "/api/tryon", "/api/classify-images"]');
+  assert.ok(gate > 0);
+  for (const r of ['mountTokenRoute("/api/realtime-token")', 'mountTokenRoute("/api/tryon")', 'app.post("/api/classify-images"'])
+    assert.ok(src.indexOf(r) > gate, r);
+});
