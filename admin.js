@@ -235,6 +235,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span><b>גרפים ואנליטיקה</b><small>Analytics</small></span>
         </button>
+        <!-- Super-admins only: shown once whoami confirms the role; the server refuses anyone else. -->
+        <button type="button" class="nav-item" data-view="brands" id="navBrands" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5L20 3M16 7l3 3"/></svg>
+          <span><b>מותגים ומפתחות</b><small>Brands</small></span>
+        </button>
       </nav>
       <p class="sidebar__foot">Admin Dashboard</p>
     </aside>
@@ -421,6 +426,21 @@
 
       <div id="viewAnalytics" class="view" hidden dir="rtl">
         <div id="analyticsRoot" class="analytics"></div>
+      </div>
+
+      <div id="viewBrands" class="view" hidden dir="rtl">
+        <section class="card">
+          <h2 class="card__title">מותג חדש</h2>
+          <form id="brandCreate" class="brand-form" novalidate>
+            <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" autocomplete="off"></label>
+            <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="2" dir="ltr" placeholder="fox.co.il"></textarea></label>
+            <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr"></label>
+            <button class="dash-btn" type="submit">יצירת מותג</button>
+            <p class="brand-msg" role="status"></p>
+          </form>
+        </section>
+        <p id="brandsState" class="empty" role="status">טוען…</p>
+        <div id="brandsRoot"></div>
       </div>
 
     </main>
@@ -964,6 +984,7 @@
 
     /* Analytics room state: the two payloads PearCharts draws from. */
     let lastDist = null, lastHes = null, currentView = "overview";
+    const openedOnBrands = location.hash === "#brands";   // read before showView() rewrites the hash
 
     /* Always re-reads session so auto-refreshed tokens are picked up. */
     async function currentToken() {
@@ -1054,6 +1075,9 @@
           syncClearButton();
           return;
         }
+
+        $("navBrands").hidden = false;
+        if (openedOnBrands) showView("brands");   // a direct link, now that the role is known
 
         const res = await authedFetch("/api/admin/stores?_=" + Date.now(), { cache: "no-store" });
         if (!res.ok) return;
@@ -1389,6 +1413,7 @@
     const VIEWS = {
       overview:  { el: "viewOverview",  title: "סקירה" },
       analytics: { el: "viewAnalytics", title: "גרפים ואנליטיקה" },
+      brands:    { el: "viewBrands",    title: "מותגים ומפתחות" },
     };
 
     function renderAnalytics() {
@@ -1397,7 +1422,7 @@
     }
 
     function showView(name) {
-      if (!VIEWS[name]) name = "overview";
+      if (!VIEWS[name] || (name === "brands" && !isSuperAdmin)) name = "overview";
       currentView = name;
       Object.entries(VIEWS).forEach(([k, v]) => { const el = $(v.el); if (el) el.hidden = k !== name; });
       document.querySelectorAll(".sidebar .nav-item").forEach((b) => {
@@ -1408,12 +1433,160 @@
       const t = $("viewTitle"); if (t) t.textContent = VIEWS[name].title;
       try { history.replaceState(null, "", name === "overview" ? location.pathname + location.search : "#" + name); } catch {}
       if (name === "analytics") renderAnalytics();
+      if (name === "brands") loadBrands();
       window.scrollTo({ top: 0 });
     }
 
     document.querySelectorAll(".sidebar .nav-item").forEach((b) =>
       b.addEventListener("click", () => showView(b.dataset.view)));
     window.addEventListener("hashchange", () => showView(location.hash.replace("#", "")));
+
+    /* ── Brands: keys, domains, limits, usage (lib/brands.js on the server) ── */
+    const EMBED_SRC = "https://app.pear-ai.io/widget/pear-widget.js";
+    const USAGE_KINDS = [
+      ["live_session", "מדידה חיה"], ["photo_tryon", "מדידה מתמונה"], ["body_estimate", "הערכת מידות"],
+      ["classify_images", "סיווג תמונות"], ["garment_category", "קטגוריית בגד"], ["garment_box", "איתור בגד"],
+      ["garment_fit", "גזרת בגד"], ["classify_garment", "סיווג לפי שם"],
+    ];
+    let brands = [];
+
+    /* The parsed answer, or an Error carrying the server's own sentence. */
+    async function brandsApi(path, body) {
+      const res = await authedFetch("/api/admin/brands" + path, body === undefined
+        ? { cache: "no-store" }
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || "הפעולה נכשלה. אפשר לנסות שוב.");
+      return data;
+    }
+
+    const linesOf = (text) => text.split(/[\s,]+/).filter(Boolean);
+    const embedOf = (b) => `<script src="${EMBED_SRC}" data-pear-key="${b.public_key}"></` + `script>`;
+
+    /* Two brands on one domain: an embed without a key cannot be matched there. */
+    function sharedDomains(b) {
+      const covers = (a, c) => a === c || a.endsWith("." + c) || c.endsWith("." + a);
+      return (b.allowed_domains || []).filter((d) =>
+        brands.some((o) => o.id !== b.id && (o.allowed_domains || []).some((x) => covers(d, x))));
+    }
+
+    function brandCardHTML(b) {
+      const shared = sharedDomains(b);
+      const used = Number(b.month_tryons || 0).toLocaleString("en-US");
+      const limit = b.monthly_limit == null ? "ללא מגבלה" : "מתוך " + Number(b.monthly_limit).toLocaleString("en-US");
+      return `
+        <div class="brand-head">
+          <h2 class="card__title">${esc(b.name)}</h2>
+          <span class="brand-pill${b.active ? " is-on" : ""}">${b.active ? "פעיל" : "כבוי"}</span>
+          <span class="brand-used">מדידות החודש: <b>${used}</b> ${limit}</span>
+        </div>
+        ${(b.allowed_domains || []).length ? "" : `<p class="brand-warn">אין דומיינים מורשים, ולכן המפתח לא יעבוד באף אתר.</p>`}
+        ${shared.length ? `<p class="brand-warn">הדומיין <bdi>${esc(shared.join(", "))}</bdi> רשום גם אצל מותג אחר. שם יעבוד רק קוד הטמעה עם מפתח.</p>` : ""}
+        <div class="brand-code"><span>מפתח</span><code dir="ltr">${esc(b.public_key)}</code><button class="dash-btn" type="button" data-act="copy-key">העתקה</button></div>
+        <div class="brand-code"><span>קוד הטמעה</span><code dir="ltr">${esc(embedOf(b))}</code><button class="dash-btn" type="button" data-act="copy-embed">העתקה</button></div>
+        <form class="brand-form" novalidate>
+          <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" value="${esc(b.name)}"></label>
+          <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="3" dir="ltr">${esc((b.allowed_domains || []).join("\n"))}</textarea></label>
+          <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr" value="${b.monthly_limit ?? ""}"></label>
+          <button class="dash-btn" type="submit">שמירה</button>
+          <p class="brand-msg" role="status"></p>
+        </form>
+        <div class="brand-actions">
+          <button class="dash-btn" type="button" data-act="usage" aria-expanded="false">שימוש ב-30 הימים האחרונים</button>
+          <button class="dash-btn" type="button" data-act="toggle">${b.active ? "כיבוי המותג" : "הפעלת המותג"}</button>
+          <button class="dash-btn" type="button" data-act="rotate">החלפת מפתח</button>
+        </div>
+        <div class="brand-usage" hidden></div>`;
+    }
+
+    function usageTableHTML(days) {
+      const kinds = USAGE_KINDS.slice();
+      days.forEach((d) => Object.keys(d.kinds).forEach((k) => { if (!kinds.some((x) => x[0] === k)) kinds.push([k, k]); }));
+      const total = (k) => days.reduce((n, d) => n + (d.kinds[k] || 0), 0);
+      const cell = (n) => `<td>${n ? n.toLocaleString("en-US") : "·"}</td>`;
+      return `<div class="table-scroll"><table class="data-table">
+        <thead><tr><th>יום (UTC)</th>${kinds.map((k) => `<th>${esc(k[1])}</th>`).join("")}</tr></thead>
+        <tbody><tr class="brand-total"><td>סה"כ</td>${kinds.map((k) => cell(total(k[0]))).join("")}</tr>
+        ${days.map((d) => `<tr><td><bdi>${esc(d.day)}</bdi></td>${kinds.map((k) => cell(d.kinds[k[0]] || 0)).join("")}</tr>`).join("")}
+        </tbody></table></div>`;
+    }
+
+    async function loadBrands() {
+      const state = $("brandsState");
+      try {
+        brands = (await brandsApi("?_=" + Date.now())).brands;
+        state.textContent = "אין עדיין מותגים.";
+        state.hidden = brands.length > 0;
+        $("brandsRoot").innerHTML = brands.map((b) =>
+          `<section class="card brand-card" data-id="${esc(b.id)}">${brandCardHTML(b)}</section>`).join("");
+      } catch (err) {
+        $("brandsRoot").innerHTML = "";
+        state.textContent = err.message; state.hidden = false;
+      }
+    }
+
+    /* Redraws one card, so an edit in progress on another is not lost. */
+    function putBrand(card, brand, note) {
+      const i = brands.findIndex((b) => b.id === brand.id);
+      brands[i] = { ...brands[i], ...brand };
+      card.innerHTML = brandCardHTML(brands[i]);
+      card.querySelector(".brand-msg").textContent = note;
+    }
+
+    async function copyText(btn, text) {
+      const was = btn.textContent;
+      try { await navigator.clipboard.writeText(text); btn.textContent = "הועתק"; }
+      catch { btn.textContent = "לא הועתק"; }
+      setTimeout(() => { btn.textContent = was; }, 1600);
+    }
+
+    const brandFormBody = (form) => ({
+      name: form.elements.name.value,
+      allowed_domains: linesOf(form.elements.domains.value),
+      monthly_limit: form.elements.limit.value.trim(),
+    });
+
+    $("brandCreate").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget, msg = form.querySelector(".brand-msg"), btn = form.querySelector("button");
+      btn.disabled = true; msg.textContent = "";
+      try {
+        await brandsApi("", brandFormBody(form));
+        form.reset(); msg.textContent = "המותג נוצר.";
+        await loadBrands();
+      } catch (err) { msg.textContent = err.message; }
+      btn.disabled = false;
+    });
+
+    $("brandsRoot").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const card = e.target.closest(".brand-card"), btn = e.target.querySelector("button");
+      btn.disabled = true;
+      try { putBrand(card, (await brandsApi("/" + card.dataset.id, brandFormBody(e.target))).brand, "נשמר."); }
+      catch (err) { card.querySelector(".brand-msg").textContent = err.message; btn.disabled = false; }
+    });
+
+    $("brandsRoot").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const card = btn.closest(".brand-card"), id = card.dataset.id, act = btn.dataset.act;
+      const b = brands.find((x) => x.id === id);
+      if (act === "copy-key") return copyText(btn, b.public_key);
+      if (act === "copy-embed") return copyText(btn, embedOf(b));
+      if (act === "rotate" && !confirm(`להחליף את המפתח של ${b.name}? קוד ההטמעה הקיים באתר יפסיק לעבוד עד שיוחלף.`)) return;
+      if (act === "toggle" && b.active && !confirm(`לכבות את ${b.name}?`)) return;
+      btn.disabled = true;
+      try {
+        if (act === "rotate") return putBrand(card, (await brandsApi(`/${id}/rotate-key`, {})).brand, "המפתח הוחלף. יש לעדכן את קוד ההטמעה באתר.");
+        if (act === "toggle") return putBrand(card, (await brandsApi("/" + id, { active: !b.active })).brand, b.active ? "המותג כובה." : "המותג הופעל.");
+        const box = card.querySelector(".brand-usage");
+        if (box.hidden) box.innerHTML = usageTableHTML((await brandsApi(`/${id}/usage?_=` + Date.now())).days);
+        box.hidden = !box.hidden;
+        btn.setAttribute("aria-expanded", String(!box.hidden));
+      } catch (err) { card.querySelector(".brand-msg").textContent = err.message; }
+      btn.disabled = false;
+    });
 
     /* GET /api/admin/stats/distributions - everything the chart room draws
        (lib/distributions.js builds the bins, daily series, top garments, dots). */

@@ -26,6 +26,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createDecartClient } from "@decartai/sdk";
 import { logTryOn } from "./lib/sheets.js";
+import { createBrandHandlers } from "./lib/brands.js";
 import { authSupabase, appSupabase } from "./lib/supabase.js";
 import { parsePairs, resolveScope, deriveStoreName, effectiveStore } from "./lib/store-scope.js";
 import { summarizeSizeHesitation } from "./lib/size-hesitation.js";
@@ -251,6 +252,15 @@ app.use("/api", (req, res, next) => {
   console.log(`[api] ${req.method} ${req.originalUrl}`);
   next();
 });
+
+/* ── Shopper routes closed on this host ──────────────────────────────────────
+   This server still carries its old copies of the routes that cost money. They know
+   nothing about brand passes or monthly limits, so leaving them open is a way around
+   the guard on the product's server (app.pear-ai.io, Pear lib/brands.js), which is the
+   only one that answers them now. */
+app.all(["/api/realtime-token", "/api/tryon", "/api/classify-images"], (_req, res) =>
+  res.status(410).json({ error: "gone", message: "This route is served by the PEAR app, not the admin." })
+);
 
 /* ── SDK client (holds the permanent key - never sent to the browser) ─────── */
 let decart = null;
@@ -1444,6 +1454,16 @@ app.get("/api/admin/stores", requireAdminAuth, requireSuperAdmin, async (_req, r
     res.status(500).json({ ok: false, error: err?.message, stores: [], count: 0 });
   }
 });
+
+/* Brands: each store's key, allowed domains, on/off, monthly limit and usage (lib/brands.js).
+   Super-admin only - a merchant must never read another store's key or lift their own limit. */
+const brandsReady = (_req, res, next) => { if (!storageUnavailable(res)) next(); };
+const brandAdmin = createBrandHandlers({ getClient: () => appSupabase });
+app.get("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.list);
+app.post("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.create);
+app.post("/api/admin/brands/:id", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.update);
+app.post("/api/admin/brands/:id/rotate-key", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.rotate);
+app.get("/api/admin/brands/:id/usage", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.usage);
 
 /* Authorization probe for the login screen. Sign-in itself is now plain
    Supabase signInWithPassword() straight from the browser — authentication no

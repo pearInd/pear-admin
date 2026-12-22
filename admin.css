@@ -1110,3 +1110,44 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
   .dash-top { flex-wrap: wrap; }
   .dash-top__actions { flex-wrap: wrap; width: 100%; }
 }
+
+/* ── Brands: keys, domains, limits, usage ─────────────────────────────────── */
+.nav-item[hidden] { display: none; }
+.brand-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; }
+.brand-head .card__title { margin: 0; }
+.brand-pill { padding: 4px 12px; border-radius: var(--pill); background: var(--pa-beige-shade); font-size: .8rem; font-weight: 700; }
+.brand-pill.is-on { background: var(--pa-pear); }
+.brand-used { margin-inline-start: auto; color: var(--muted); font-size: .9rem; }
+.brand-used b { color: var(--pa-onyx); }
+.brand-warn { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-sm); background: #FBEFD5; font-size: .88rem; }
+.brand-code { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.brand-code > span { flex: 0 0 84px; font-size: .85rem; color: var(--muted); }
+.brand-code code {
+  flex: 1; min-width: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--pa-beige);
+  font-family: var(--pa-mono); font-size: .76rem; text-align: left; overflow-wrap: anywhere;
+}
+.brand-form { display: grid; grid-template-columns: 1fr 1.4fr 1fr auto; gap: 14px; align-items: start; margin-top: 16px; }
+.brand-field { display: grid; gap: 6px; font-size: .85rem; color: var(--muted); }
+.brand-field input, .brand-field textarea {
+  width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--pa-hair); border-radius: var(--radius-sm);
+  background: #fff; color: var(--pa-onyx); font: 500 .92rem var(--pa-sans); resize: vertical;
+}
+.brand-field input:focus-visible, .brand-field textarea:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--pear-ring); }
+.brand-form .dash-btn { margin-top: 24px; }
+.brand-msg { grid-column: 1 / -1; min-height: 1.2em; margin: 0; font-size: .88rem; }
+.brand-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.brand-usage { margin-top: 18px; }
+.brand-total td { font-weight: 700; }
+#viewBrands .card { margin-bottom: 20px; }
+#viewBrands .dash-btn { font-family: var(--pa-sans); font-size: .82rem; letter-spacing: 0; }
+#viewBrands .data-table th { letter-spacing: 0; font-family: var(--pa-sans); }
+@media (max-width: 900px) {
+  .brand-form { grid-template-columns: 1fr; }
+  .brand-form .dash-btn { margin-top: 0; }
+  .brand-code { flex-wrap: wrap; }
+  .brand-code code { flex-basis: 100%; order: 3; }
+  .brand-code .dash-btn { margin-inline-start: auto; }
+}
+#viewBrands .data-table thead th { border-radius: 0; }
+/* a wide table must not widen the page on a phone: the column may be narrower than its content */
+@media (max-width: 900px) { .app-shell { grid-template-columns: minmax(0, 1fr); } }
