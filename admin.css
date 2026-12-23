@@ -1198,3 +1198,52 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
 .brand-actions { padding-top: 14px; border-top: 1px solid var(--pa-hair); }
 
 .dash-btn, .store-filter__select, .store-filter__label, .brand-used { font-family: var(--pa-sans); letter-spacing: 0; }
+
+/* ── Brands screen: summary strip, one dashboard card per brand ───────────── */
+.brand-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+.brand-summary[hidden] { display: none; }
+.brand-summary > div { display: grid; gap: 2px; padding: 20px 24px; border-radius: var(--radius-lg); background: var(--pa-onyx); color: #fff; }
+.brand-summary b { font-size: 2.4rem; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--pa-pear); }
+.brand-summary span { font-size: .86rem; color: rgba(255,255,255,.7); }
+.brand-summary > .is-alert b { color: #F0B44C; }
+.brand-new > summary, .brand-settings > summary { cursor: pointer; font-weight: 700; list-style: none; }
+.brand-new > summary::-webkit-details-marker, .brand-settings > summary::-webkit-details-marker { display: none; }
+.brand-new__plus { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-inline-end: 8px; border-radius: 50%; background: var(--pa-pear); }
+.brand-new[open] > summary { margin-bottom: 8px; }
+#brandsRoot { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); gap: 20px; align-items: start; }
+#brandsRoot .card { margin: 0; }
+.brand-card { min-width: 0; }
+.brand-head { flex-wrap: nowrap; gap: 14px; margin-bottom: 20px; }
+.brand-avatar { flex: 0 0 52px; height: 52px; display: grid; place-items: center; border-radius: 16px; background: var(--pa-onyx); color: var(--pa-pear); font-size: 1.5rem; font-weight: 800; }
+.brand-title { flex: 1; min-width: 0; }
+.brand-title h2 { margin: 0; font-size: 1.35rem; }
+.brand-title p { margin: 2px 0 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.brand-hero { margin-bottom: 18px; }
+.brand-hero p { display: flex; align-items: baseline; gap: 10px; margin: 0; }
+.brand-hero p b { font-size: 3.2rem; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.brand-hero p span { color: var(--muted); }
+.brand-hero .brand-used { display: block; margin: 4px 0 10px; }
+.brand-hero .limit-bar { margin: 0; }
+.brand-hero .limit-bar__track { height: 12px; }
+.brand-stats { margin: 0 0 16px; }
+.brand-kpis { gap: 0; border: 1px solid var(--pa-hair); border-radius: var(--radius); overflow: hidden; }
+.brand-kpis > div { background: #fff; border-radius: 0; border: solid var(--pa-hair); border-width: 0 0 1px 1px; margin: 0 0 -1px -1px; }
+.brand-embed { margin-bottom: 16px; padding: 14px 16px; border-radius: var(--radius); background: var(--pa-onyx-soft); color: #fff; }
+.brand-embed__bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: .85rem; }
+.brand-embed__bar button { border: 0; border-radius: var(--pill); padding: 7px 18px; background: var(--pa-pear); color: var(--pa-onyx); font: 700 .82rem var(--pa-sans); cursor: pointer; }
+.brand-embed code { display: block; text-align: left; font: .76rem/1.6 var(--pa-mono); color: rgba(255,255,255,.82); overflow-wrap: anywhere; }
+.brand-card .brand-actions { padding-top: 0; border-top: 0; }
+.brand-settings { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--pa-hair); }
+.brand-settings > summary::after { content: " ▾"; }
+.brand-settings[open] > summary { margin-bottom: 14px; }
+.brand-settings[open] > summary::after { content: " ▴"; }
+.brand-settings .brand-form { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; }
+.brand-settings .brand-form .dash-btn { grid-column: 1 / -1; margin-top: 0; }
+.brand-danger { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+#viewBrands .dash-btn.is-primary { background: var(--pa-onyx); color: #fff; }
+@media (max-width: 640px) {
+  .brand-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .brand-settings .brand-form { grid-template-columns: minmax(0, 1fr); }
+  .brand-hero p b { font-size: 2.6rem; }
+}
+@media (max-width: 640px) { .brand-card .brand-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
