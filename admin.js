@@ -435,6 +435,7 @@
             <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" autocomplete="off"></label>
             <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="2" dir="ltr" placeholder="fox.co.il"></textarea></label>
             <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr"></label>
+            <label class="brand-field"><span>שם החנות בדשבורד (לסינון; ריק = לא מקושר)</span><input name="store_name" maxlength="80" autocomplete="off"></label>
             <button class="dash-btn" type="submit">יצירת מותג</button>
             <p class="brand-msg" role="status"></p>
           </form>
@@ -1480,6 +1481,7 @@
           <h2 class="card__title">${esc(b.name)}</h2>
           <span class="brand-pill${b.active ? " is-on" : ""}">${b.active ? "פעיל" : "כבוי"}</span>
           <span class="brand-used">מדידות החודש: <b>${used}</b> ${limit}</span>
+          <span class="brand-store">${b.store_name ? "חנות בדשבורד: <b>" + esc(b.store_name) + "</b>" : "לא מקושר לחנות"}</span>
         </div>
         ${(b.allowed_domains || []).length ? "" : `<p class="brand-warn">אין דומיינים מורשים, ולכן המפתח לא יעבוד באף אתר.</p>`}
         ${shared.length ? `<p class="brand-warn">הדומיין <bdi>${esc(shared.join(", "))}</bdi> רשום גם אצל מותג אחר. שם יעבוד רק קוד הטמעה עם מפתח.</p>` : ""}
@@ -1489,14 +1491,18 @@
           <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" value="${esc(b.name)}"></label>
           <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="3" dir="ltr">${esc((b.allowed_domains || []).join("\n"))}</textarea></label>
           <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr" value="${b.monthly_limit ?? ""}"></label>
+          <label class="brand-field"><span>שם החנות בדשבורד (לסינון; ריק = לא מקושר)</span><input name="store_name" maxlength="80" autocomplete="off" value="${esc(b.store_name || "")}"></label>
           <button class="dash-btn" type="submit">שמירה</button>
           <p class="brand-msg" role="status"></p>
         </form>
         <div class="brand-actions">
-          <button class="dash-btn" type="button" data-act="usage" aria-expanded="false">שימוש ב-30 הימים האחרונים</button>
+          <button class="dash-btn" type="button" data-act="stats" aria-expanded="false">מדידות בחנות, 30 יום</button>
+          <button class="dash-btn" type="button" data-act="usage" aria-expanded="false">שימוש לפי סוג, 30 יום</button>
+          ${b.store_name ? `<button class="dash-btn" type="button" data-act="dashboard">הצג בלוח</button>` : ""}
           <button class="dash-btn" type="button" data-act="toggle">${b.active ? "כיבוי המותג" : "הפעלת המותג"}</button>
           <button class="dash-btn" type="button" data-act="rotate">החלפת מפתח</button>
         </div>
+        <div class="brand-stats" hidden></div>
         <div class="brand-usage" hidden></div>`;
     }
 
@@ -1545,7 +1551,25 @@
       name: form.elements.name.value,
       allowed_domains: linesOf(form.elements.domains.value),
       monthly_limit: form.elements.limit.value.trim(),
+      store_name: form.elements.store_name ? form.elements.store_name.value.trim() : undefined,
     });
+
+    /* The store's measurements: totals, shoppers, a 30-day bar strip (sessions = measurements). */
+    const nfmt = (v) => Number(v || 0).toLocaleString("en-US");
+    function brandStatsHTML(data) {
+      if (!data.linked) return `<p class="brand-warn">המותג לא מקושר לחנות. מלאו "שם החנות בדשבורד" בטופס כדי לראות כאן מדידות.</p>`;
+      const s = data.stats, max = Math.max(1, ...s.days.map((d) => d.sessions));
+      const bars = s.days.slice().reverse().map((d) =>
+        `<i title="${esc(d.day)}: ${d.sessions}" style="height:${Math.max(2, Math.round((d.sessions / max) * 100))}%"></i>`).join("");
+      return `
+        <div class="brand-kpis">
+          <div><span>מדידות</span><b>${nfmt(s.sessions)}</b></div>
+          <div><span>קונים ייחודיים</span><b>${nfmt(s.users)}</b></div>
+          <div><span>מדידות לקונה</span><b>${s.per_user ?? "—"}</b></div>
+        </div>
+        <div class="spark" dir="ltr" role="img" aria-label="מדידות לכל יום, 30 הימים האחרונים">${bars}</div>
+        ${s.truncated ? `<p class="brand-warn">יש יותר מ-1,000 מדידות ב-30 הימים, והמספרים מוגבלים לאלה.</p>` : ""}`;
+    }
 
     $("brandCreate").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1580,6 +1604,26 @@
       try {
         if (act === "rotate") return putBrand(card, (await brandsApi(`/${id}/rotate-key`, {})).brand, "המפתח הוחלף. יש לעדכן את קוד ההטמעה באתר.");
         if (act === "toggle") return putBrand(card, (await brandsApi("/" + id, { active: !b.active })).brand, b.active ? "המותג כובה." : "המותג הופעל.");
+        if (act === "dashboard") {
+          const sel = $("storeFilter");
+          if (![...sel.options].some((o) => o.value === b.store_name)) {
+            card.querySelector(".brand-msg").textContent = "אין עדיין מדידות בחנות הזאת.";
+          } else {
+            sel.value = b.store_name;
+            sel.dispatchEvent(new Event("change"));
+            showView("overview");
+          }
+          btn.disabled = false;
+          return;
+        }
+        if (act === "stats") {
+          const box = card.querySelector(".brand-stats");
+          if (box.hidden) box.innerHTML = brandStatsHTML(await brandsApi(`/${id}/stats?_=` + Date.now()));
+          box.hidden = !box.hidden;
+          btn.setAttribute("aria-expanded", String(!box.hidden));
+          btn.disabled = false;
+          return;
+        }
         const box = card.querySelector(".brand-usage");
         if (box.hidden) box.innerHTML = usageTableHTML((await brandsApi(`/${id}/usage?_=` + Date.now())).days);
         box.hidden = !box.hidden;

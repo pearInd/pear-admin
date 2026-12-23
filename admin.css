@@ -1151,3 +1151,25 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
 #viewBrands .data-table thead th { border-radius: 0; }
 /* a wide table must not widen the page on a phone: the column may be narrower than its content */
 @media (max-width: 900px) { .app-shell { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Brands: store link, measurements per store, a calmer card grid ── */
+.brand-form { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) auto; }
+.brand-form .brand-msg { grid-column: 1 / -1; }
+.brand-store { color: var(--muted); font-size: .9rem; }
+.brand-store b { color: var(--pa-onyx); font-weight: 600; }
+.brand-stats { margin-top: 18px; }
+.brand-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.brand-kpis > div {
+  padding: 14px 16px; border-radius: var(--radius-sm); background: var(--pa-beige-deep); display: grid; gap: 4px;
+}
+.brand-kpis span { font-size: .8rem; color: var(--muted); }
+.brand-kpis b { font-size: 1.5rem; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.spark {
+  display: flex; align-items: flex-end; gap: 3px; height: 72px; padding: 8px 10px;
+  border-radius: var(--radius-sm); background: var(--pa-beige-deep);
+}
+.spark i { flex: 1 1 0; min-width: 3px; border-radius: 3px 3px 1px 1px; background: var(--pa-pear); opacity: .85; }
+.spark i:hover { opacity: 1; }
+.brand-card { transition: box-shadow .25s var(--pa-ease); }
+.brand-card:hover { box-shadow: 0 10px 30px rgba(13, 13, 13, .06); }
+@media (max-width: 640px) { .brand-kpis { grid-template-columns: 1fr; } }
