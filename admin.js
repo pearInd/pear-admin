@@ -1465,6 +1465,11 @@
       return data;
     }
 
+    /* White or black, whichever reads on the brand's colour. */
+    const onColor = (hex) => {
+      const n = parseInt(String(hex).slice(1), 16);
+      return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160 ? "#0D0D0D" : "#fff";
+    };
     const linesOf = (text) => text.split(/[\s,]+/).filter(Boolean);
     const embedOf = (b) => `<script src="${EMBED_SRC}" data-pear-key="${b.public_key}"></` + `script>`;
 
@@ -1496,13 +1501,16 @@
       const domains = b.allowed_domains || [];
       return `
         <header class="brand-head">
-          <span class="brand-avatar" aria-hidden="true">${esc([...String(b.name || "?")][0].toUpperCase())}</span>
+          <span class="brand-avatar" aria-hidden="true"${b.color ? ` style="background:${esc(b.color)};color:${onColor(b.color)}"` : ""}>${esc([...String(b.name || "?")][0].toUpperCase())}</span>
           <div class="brand-title">
             <h2>${esc(b.name)}</h2>
             <p><bdi dir="ltr">${esc(domains.join(" · ") || "אין דומיין")}</bdi></p>
           </div>
           <span class="brand-pill${b.active ? " is-on" : ""}">${b.active ? "פעיל" : "כבוי"}</span>
         </header>
+        <div class="brand-swatch">${b.color
+          ? `<i style="background:${esc(b.color)}"></i><span>צבע המותג</span><bdi dir="ltr">${esc(b.color)}</bdi>`
+          : `<i></i><span>אין צבע שמור. הכפתור לוקח את צבע כפתור הסל באתר.</span>`}</div>
         <div class="brand-hero">
           <p><b>${used}</b><span>${limit}</span></p>
           <span class="brand-used">מדידות החודש</span>
@@ -1528,6 +1536,9 @@
             <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="3" dir="ltr">${esc(domains.join("\n"))}</textarea></label>
             <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr" value="${b.monthly_limit ?? ""}"></label>
             <label class="brand-field"><span>שם החנות בדשבורד (ריק = שם המותג)</span><input name="store_name" maxlength="80" autocomplete="off" value="${esc(b.store_name || "")}"></label>
+            <div class="brand-field brand-color"><span>צבע המותג (ריק = לפי כפתור הסל)</span>
+              <div><input type="color" data-color-pick value="${esc(b.color || "#000000")}" aria-label="בחירת צבע"><input name="color" dir="ltr" maxlength="7" placeholder="#rrggbb" value="${esc(b.color || "")}"><button class="dash-btn" type="button" data-act="detect-color">זיהוי מהאתר</button></div>
+            </div>
             <button class="dash-btn is-primary" type="submit">שמירה</button>
           </form>
           <div class="brand-danger">
@@ -1607,6 +1618,8 @@
       allowed_domains: linesOf(form.elements.domains.value),
       monthly_limit: form.elements.limit.value.trim(),
       store_name: form.elements.store_name ? form.elements.store_name.value.trim() : undefined,
+      /* Sent only when the form has the field, and empty on "new brand" means "read it off the site". */
+      color: form.elements.color ? form.elements.color.value.trim() : undefined,
     });
 
     const topListHTML = (items) => items && items.length
@@ -1649,6 +1662,10 @@
       btn.disabled = false;
     });
 
+    $("brandsRoot").addEventListener("input", (e) => {
+      if (e.target.matches("[data-color-pick]")) e.target.closest("form").elements.color.value = e.target.value;
+    });
+
     $("brandsRoot").addEventListener("submit", async (e) => {
       e.preventDefault();
       const card = e.target.closest(".brand-card"), btn = e.target.querySelector("button");
@@ -1662,6 +1679,17 @@
       if (!btn) return;
       const card = btn.closest(".brand-card"), id = card.dataset.id, act = btn.dataset.act;
       const b = brands.find((x) => x.id === id);
+      if (act === "detect-color") {
+        const msg = card.querySelector(".brand-msg"), form = btn.closest("form");
+        btn.disabled = true; msg.textContent = "בודק את האתר…";
+        try {
+          const { color } = await brandsApi(`/${id}/detect-color`, {});
+          if (color) { form.elements.color.value = color; form.querySelector("[data-color-pick]").value = color; msg.textContent = "זוהה " + color + ". לחצו שמירה כדי לקבע."; }
+          else msg.textContent = "לא נמצא צבע ברור באתר. אפשר לבחור ידנית.";
+        } catch (err) { msg.textContent = err.message; }
+        btn.disabled = false;
+        return;
+      }
       if (act === "copy-key") return copyText(btn, b.public_key);
       if (act === "copy-embed") return copyText(btn, embedOf(b));
       if (act === "rotate" && !confirm(`להחליף את המפתח של ${b.name}? קוד ההטמעה הקיים באתר יפסיק לעבוד עד שיוחלף.`)) return;

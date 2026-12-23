@@ -1247,3 +1247,11 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
   .brand-hero p b { font-size: 2.6rem; }
 }
 @media (max-width: 640px) { .brand-card .brand-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.brand-swatch { display: flex; align-items: center; gap: 10px; margin: -6px 0 16px; font-size: .85rem; color: var(--muted); }
+.brand-swatch i { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--pa-hair); }
+.brand-swatch bdi { font-family: var(--pa-mono); color: var(--pa-onyx); }
+.brand-color { grid-column: 1 / -1; }
+.brand-color > div { display: flex; gap: 8px; align-items: center; }
+.brand-color input[type="color"] { flex: 0 0 48px; height: 42px; padding: 3px; cursor: pointer; }
+.brand-color input[name="color"] { flex: 1; min-width: 0; }
+.brand-color .dash-btn { margin: 0 !important; white-space: nowrap; }
