@@ -1544,6 +1544,7 @@
           <div class="brand-danger">
             <button class="dash-btn" type="button" data-act="toggle">${b.active ? "כיבוי המותג" : "הפעלת המותג"}</button>
             <button class="dash-btn" type="button" data-act="rotate">החלפת מפתח</button>
+            <button class="dash-btn brand-delete" type="button" data-act="delete">מחיקת המפתח</button>
           </div>
         </details>
         <p class="brand-msg" role="status"></p>`;
@@ -1694,8 +1695,20 @@
       if (act === "copy-embed") return copyText(btn, embedOf(b));
       if (act === "rotate" && !confirm(`להחליף את המפתח של ${b.name}? קוד ההטמעה הקיים באתר יפסיק לעבוד עד שיוחלף.`)) return;
       if (act === "toggle" && b.active && !confirm(`לכבות את ${b.name}?`)) return;
+      let typed = null;
+      if (act === "delete") {
+        typed = prompt(`מחיקת המפתח של ${b.name} היא לצמיתות. קוד ההטמעה באתר יפסיק לעבוד, וספירת השימוש של המותג תימחק. המדידות עצמן נשמרות.\n\nלאישור, הקלידו את שם המותג:`);
+        if (typed === null) return;
+      }
       btn.disabled = true;
       try {
+        if (act === "delete") {
+          await brandsApi(`/${id}/delete`, { confirm: typed });
+          brands = brands.filter((x) => x.id !== b.id);
+          card.remove();
+          $("brandSummary").innerHTML = brandSummaryHTML();
+          return;
+        }
         if (act === "rotate") return putBrand(card, (await brandsApi(`/${id}/rotate-key`, {})).brand, "המפתח הוחלף. יש לעדכן את קוד ההטמעה באתר.");
         if (act === "toggle") return putBrand(card, (await brandsApi("/" + id, { active: !b.active })).brand, b.active ? "המותג כובה." : "המותג הופעל.");
         if (act === "dashboard") {

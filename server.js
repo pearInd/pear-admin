@@ -1470,6 +1470,7 @@ app.post("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, 
 app.post("/api/admin/brands/:id", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.update);
 app.post("/api/admin/brands/:id/detect-color", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.detectColor);
 app.post("/api/admin/brands/:id/rotate-key", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.rotate);
+app.post("/api/admin/brands/:id/delete", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.remove);
 app.get("/api/admin/brands/:id/usage", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.usage);
 app.get("/api/admin/brands/:id/stats", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.stats);
 

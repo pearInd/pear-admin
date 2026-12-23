@@ -1240,6 +1240,7 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
 .brand-settings .brand-form { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; }
 .brand-settings .brand-form .dash-btn { grid-column: 1 / -1; margin-top: 0; }
 .brand-danger { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+#viewBrands .dash-btn.brand-delete { color: #C4473A; border-color: rgba(196,71,58,.45); margin-inline-start: auto; }
 #viewBrands .dash-btn.is-primary { background: var(--pa-onyx); color: #fff; }
 @media (max-width: 640px) {
   .brand-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; }
