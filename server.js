@@ -1439,6 +1439,12 @@ app.get("/api/admin/stores", requireAdminAuth, requireSuperAdmin, async (_req, r
       if (!r.store_name) continue;
       counts.set(r.store_name, (counts.get(r.store_name) || 0) + 1);
     }
+    // A brand's store is listed before its first session. A failed brand read only leaves it out.
+    const { data: brandRows } = await appSupabase.from("brands").select("name,store_name");
+    for (const b of brandRows || []) {
+      const name = b.store_name || b.name;
+      if (name && !counts.has(name)) counts.set(name, 0);
+    }
     const stores = [...counts.entries()]
       .map(([store_name, count]) => ({ store_name, count }))
       .sort((a, b) => b.count - a.count || a.store_name.localeCompare(b.store_name));
@@ -1464,6 +1470,7 @@ app.post("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, 
 app.post("/api/admin/brands/:id", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.update);
 app.post("/api/admin/brands/:id/rotate-key", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.rotate);
 app.get("/api/admin/brands/:id/usage", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.usage);
+app.get("/api/admin/brands/:id/stats", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.stats);
 
 /* Authorization probe for the login screen. Sign-in itself is now plain
    Supabase signInWithPassword() straight from the browser — authentication no

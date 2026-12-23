@@ -92,7 +92,7 @@ test("tables not created yet: a clear answer, not a crash", async () => {
 test("every brands route is super-admin only", () => {
   const src = readFileSync(new URL("../server.js", import.meta.url), "utf8");
   const routes = src.match(/app\.\w+\("\/api\/admin\/brands[^\n]*/g);
-  assert.equal(routes.length, 5);
+  assert.equal(routes.length, 6);
   for (const r of routes) assert.match(r, /requireAdminAuth, requireSuperAdmin, brandsReady, /);
 });
 test("the shopper routes that cost money are closed here, ahead of their old handlers", () => {

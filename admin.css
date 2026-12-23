@@ -1151,3 +1151,50 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
 #viewBrands .data-table thead th { border-radius: 0; }
 /* a wide table must not widen the page on a phone: the column may be narrower than its content */
 @media (max-width: 900px) { .app-shell { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Brands: store link, measurements per store, a calmer card grid ── */
+.brand-form { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) auto; }
+.brand-form .brand-msg { grid-column: 1 / -1; }
+.brand-store { color: var(--muted); font-size: .9rem; }
+.brand-store b { color: var(--pa-onyx); font-weight: 600; }
+.brand-stats { margin-top: 18px; }
+.brand-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.brand-kpis > div {
+  padding: 14px 16px; border-radius: var(--radius-sm); background: var(--pa-beige-deep); display: grid; gap: 4px;
+}
+.brand-kpis span { font-size: .8rem; color: var(--muted); }
+.brand-kpis b { font-size: 1.5rem; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.spark {
+  display: flex; align-items: flex-end; gap: 3px; height: 72px; padding: 8px 10px;
+  border-radius: var(--radius-sm); background: var(--pa-beige-deep);
+}
+.spark i { flex: 1 1 0; min-width: 3px; border-radius: 3px 3px 1px 1px; background: var(--pa-pear); opacity: .85; }
+.spark i:hover { opacity: 1; }
+.brand-card { transition: box-shadow .25s var(--pa-ease); }
+.brand-card:hover { box-shadow: 0 10px 30px rgba(13, 13, 13, .06); }
+.brand-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.brand-last { font-size: 1rem !important; }
+.brand-tops { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.brand-tops h3 { margin: 0 0 8px; font-size: .85rem; color: var(--muted); font-weight: 600; }
+.brand-tops ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.brand-tops li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--pa-beige-deep); font-size: .9rem; }
+.brand-tops li b { font-variant-numeric: tabular-nums; }
+.brand-muted { color: var(--muted); font-size: .88rem; margin: 0; }
+@media (max-width: 640px) { .brand-kpis, .brand-tops { grid-template-columns: 1fr; } }
+
+/* ── Overview in two columns, monthly-limit bar, readable Hebrew labels ── */
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.two-col > .card { margin: 0; height: 100%; }
+@media (max-width: 900px) { .two-col { grid-template-columns: minmax(0, 1fr); } }
+.stat-card__label, .avg-label, .data-table thead th {
+  font-family: var(--pa-sans); font-size: .82rem; letter-spacing: 0; text-transform: none;
+}
+.limit-bar { display: grid; gap: 6px; margin: 0 0 16px; }
+.limit-bar__track { height: 8px; border-radius: 99px; background: var(--pa-beige-shade); overflow: hidden; }
+.limit-bar__track i { display: block; height: 100%; border-radius: inherit; background: var(--pa-pear); transition: width .5s var(--pa-ease); }
+.limit-bar.is-near .limit-bar__track i { background: #D99A2B; }
+.limit-bar.is-full .limit-bar__track i { background: #C4473A; }
+.limit-bar span { font-size: .82rem; color: var(--muted); }
+.brand-actions { padding-top: 14px; border-top: 1px solid var(--pa-hair); }
+
+.dash-btn, .store-filter__select, .store-filter__label, .brand-used { font-family: var(--pa-sans); letter-spacing: 0; }

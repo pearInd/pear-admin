@@ -257,68 +257,70 @@
                the session has no store scope; a merchant never sees it, and the
                server ignores the parameter it sets regardless. -->
           <label id="storeFilterWrap" class="store-filter" hidden>
-            <span class="store-filter__label">Store</span>
+            <span class="store-filter__label">חנות</span>
             <select id="storeFilter" class="store-filter__select" aria-label="Filter dashboard by store">
-              <option value="">All Stores</option>
+              <option value="">כל החנויות</option>
             </select>
           </label>
-          <button id="refreshBtn" class="dash-btn" type="button">Refresh</button>
-          <button id="clearBtn"   class="dash-btn" type="button">Clear all</button>
-          <button id="logoutBtn"  class="dash-btn" type="button">Logout</button>
+          <button id="refreshBtn" class="dash-btn" type="button">רענון</button>
+          <button id="clearBtn"   class="dash-btn" type="button">מחיקת נתונים</button>
+          <button id="logoutBtn"  class="dash-btn" type="button">יציאה</button>
         </div>
       </header>
 
-      <div id="viewOverview" class="view">
+      <div id="viewOverview" dir="rtl" class="view">
       <section class="card">
-        <h2 class="card__title">Overview</h2>
+        <h2 class="card__title">מבט כללי</h2>
         <div class="stat-row">
           <div class="stat-card">
             <span class="stat-card__num" id="statTotal">0</span>
-            <span class="stat-card__label">Total Sessions</span>
+            <span class="stat-card__label">מדידות</span>
           </div>
           <div class="stat-card">
             <span class="stat-card__num" id="statVisitors">0</span>
-            <span class="stat-card__label">Unique Visitors</span>
+            <span class="stat-card__label">מבקרים ייחודיים</span>
           </div>
           <div class="stat-card">
             <span class="stat-card__num" id="statGarments">0</span>
-            <span class="stat-card__label">Garments Sized</span>
+            <span class="stat-card__label">בגדים שנמדדו</span>
           </div>
         </div>
       </section>
 
       <section class="card">
-        <h2 class="card__title">Users</h2>
+        <h2 class="card__title">משתמשים</h2>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Measurements</th>
-                <th>Joined</th>
+                <th>שם</th>
+                <th>אימייל</th>
+                <th>מדידות</th>
+                <th>הצטרפות</th>
               </tr>
             </thead>
             <tbody id="usersRows"></tbody>
           </table>
         </div>
-        <p id="usersEmpty" class="empty" hidden>No users registered yet.</p>
+        <p id="usersEmpty" class="empty" hidden>עדיין אין משתמשים רשומים.</p>
         <button id="btnShowAllUsers" class="dash-btn full-page-trigger" type="button">הצג את כל המשתמשים</button>
       </section>
 
+      <div class="two-col">
       <section class="card">
-        <h2 class="card__title">Most-Worn Garments</h2>
+        <h2 class="card__title">הבגדים הנמדדים ביותר</h2>
         <div id="garmentsList" class="rank-list"></div>
-        <p id="garmentsEmpty" class="empty" hidden>No garment data yet.</p>
+        <p id="garmentsEmpty" class="empty" hidden>עדיין אין נתוני בגדים.</p>
         <button id="btnShowAllGarments" class="dash-btn full-page-trigger" type="button">הצג הכל</button>
       </section>
 
       <section class="card">
-        <h2 class="card__title">Most-Requested Sizes</h2>
+        <h2 class="card__title">המידות המבוקשות ביותר</h2>
         <div id="sizesList" class="rank-list"></div>
-        <p id="sizesEmpty" class="empty" hidden>No size data yet.</p>
+        <p id="sizesEmpty" class="empty" hidden>עדיין אין נתוני מידות.</p>
         <button id="btnShowAllSizes" class="dash-btn full-page-trigger" type="button">הצג הכל</button>
       </section>
+      </div>
 
       <!-- Size hesitation (2026-11-25): GET /api/admin/size-hesitation, from the
            room's size switches and cart adds (room_events). -->
@@ -402,17 +404,17 @@
       </section>
 
       <section class="card">
-        <h2 class="card__title">All Sessions</h2>
+        <h2 class="card__title">כל המדידות</h2>
         <div class="table-scroll">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Visitor ID</th>
-                <th>Recommended Size</th>
-                <th>Height</th>
-                <th>Weight</th>
-                <th>Garment</th>
-                <th>Date &amp; Time</th>
+                <th>מזהה מבקר</th>
+                <th>מידה מומלצת</th>
+                <th>גובה</th>
+                <th>משקל</th>
+                <th>בגד</th>
+                <th>תאריך ושעה</th>
               </tr>
             </thead>
             <tbody id="sessionRows"></tbody>
@@ -435,6 +437,7 @@
             <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" autocomplete="off"></label>
             <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="2" dir="ltr" placeholder="fox.co.il"></textarea></label>
             <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr"></label>
+            <label class="brand-field"><span>שם החנות בדשבורד (ריק = שם המותג)</span><input name="store_name" maxlength="80" autocomplete="off"></label>
             <button class="dash-btn" type="submit">יצירת מותג</button>
             <p class="brand-msg" role="status"></p>
           </form>
@@ -1042,7 +1045,7 @@
       const btn = $("clearBtn");
       if (!btn) return;
       const store = activeStore();
-      btn.textContent = store ? `Clear ${store}` : "Clear all";
+      btn.textContent = store ? `מחיקת נתוני ${store === "unassigned" ? "לא משויך" : store}` : "מחיקת כל הנתונים";
     }
 
     /* Establishes the role and, for a super-admin, fills the selector.
@@ -1086,9 +1089,9 @@
 
         const total = typeof data?.total === "number" ? data.total : null;
         sel.innerHTML =
-          `<option value="">All Stores${total != null ? ` (${total})` : ""}</option>` +
+          `<option value="">כל החנויות${total != null ? ` (${total})` : ""}</option>` +
           stores.map((s) =>
-            `<option value="${esc(s.store_name)}">${esc(s.store_name)} (${s.count})</option>`
+            `<option value="${esc(s.store_name)}">${esc(s.store_name === "unassigned" ? "לא משויך" : s.store_name)} (${s.count})</option>`
           ).join("");
 
         // Promote the remembered filter only now, with the control on screen and
@@ -1300,7 +1303,7 @@
     }
 
     const SESSIONS_TABLE_HEAD =
-      `<tr><th>Visitor ID</th><th>Recommended Size</th><th>Height</th><th>Weight</th><th>Garment</th><th>Date &amp; Time</th></tr>`;
+      `<tr><th>מזהה מבקר</th><th>מידה מומלצת</th><th>גובה</th><th>משקל</th><th>בגד</th><th>תאריך ושעה</th></tr>`;
 
     function sessionsTableHTML(sessions) {
       if (!sessions.length) return `<p class="empty">No sessions logged yet.</p>`;
@@ -1381,7 +1384,7 @@
         `</tr>`;
     }
 
-    const USERS_TABLE_HEAD = `<tr><th>Name</th><th>Email</th><th>Measurements</th><th>Joined</th></tr>`;
+    const USERS_TABLE_HEAD = `<tr><th>שם</th><th>אימייל</th><th>מדידות</th><th>הצטרפות</th></tr>`;
 
     function usersTableHTML(users) {
       if (!users.length) return `<p class="empty">No users registered yet.</p>`;
@@ -1471,6 +1474,20 @@
         brands.some((o) => o.id !== b.id && (o.allowed_domains || []).some((x) => covers(d, x))));
     }
 
+    /* The same rule Pear tags sessions with: the set name, else the brand's name. */
+    const storeOfBrand = (b) => b.store_name || b.name;
+
+    function limitBarHTML(b) {
+      if (b.monthly_limit == null) return "";
+      const used = Number(b.month_tryons || 0), limit = Number(b.monthly_limit);
+      const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 100;
+      const level = pct >= 100 ? " is-full" : pct >= 80 ? " is-near" : "";
+      return `<div class="limit-bar${level}" role="progressbar" aria-label="ניצול המכסה החודשית" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+          <div class="limit-bar__track"><i style="width:${pct}%"></i></div>
+          <span>${pct}% מהמכסה החודשית${pct >= 100 ? " - המכסה נגמרה" : pct >= 80 ? " - מתקרב למכסה" : ""}</span>
+        </div>`;
+    }
+
     function brandCardHTML(b) {
       const shared = sharedDomains(b);
       const used = Number(b.month_tryons || 0).toLocaleString("en-US");
@@ -1480,7 +1497,9 @@
           <h2 class="card__title">${esc(b.name)}</h2>
           <span class="brand-pill${b.active ? " is-on" : ""}">${b.active ? "פעיל" : "כבוי"}</span>
           <span class="brand-used">מדידות החודש: <b>${used}</b> ${limit}</span>
+          <span class="brand-store">חנות בדשבורד: <b>${esc(storeOfBrand(b))}</b></span>
         </div>
+        ${limitBarHTML(b)}
         ${(b.allowed_domains || []).length ? "" : `<p class="brand-warn">אין דומיינים מורשים, ולכן המפתח לא יעבוד באף אתר.</p>`}
         ${shared.length ? `<p class="brand-warn">הדומיין <bdi>${esc(shared.join(", "))}</bdi> רשום גם אצל מותג אחר. שם יעבוד רק קוד הטמעה עם מפתח.</p>` : ""}
         <div class="brand-code"><span>מפתח</span><code dir="ltr">${esc(b.public_key)}</code><button class="dash-btn" type="button" data-act="copy-key">העתקה</button></div>
@@ -1489,14 +1508,18 @@
           <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" value="${esc(b.name)}"></label>
           <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="3" dir="ltr">${esc((b.allowed_domains || []).join("\n"))}</textarea></label>
           <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr" value="${b.monthly_limit ?? ""}"></label>
+          <label class="brand-field"><span>שם החנות בדשבורד (ריק = שם המותג)</span><input name="store_name" maxlength="80" autocomplete="off" value="${esc(b.store_name || "")}"></label>
           <button class="dash-btn" type="submit">שמירה</button>
           <p class="brand-msg" role="status"></p>
         </form>
         <div class="brand-actions">
-          <button class="dash-btn" type="button" data-act="usage" aria-expanded="false">שימוש ב-30 הימים האחרונים</button>
+          <button class="dash-btn" type="button" data-act="stats" aria-expanded="false">מדידות בחנות, 30 יום</button>
+          <button class="dash-btn" type="button" data-act="usage" aria-expanded="false">שימוש לפי סוג, 30 יום</button>
+          <button class="dash-btn" type="button" data-act="dashboard">הצג בדשבורד</button>
           <button class="dash-btn" type="button" data-act="toggle">${b.active ? "כיבוי המותג" : "הפעלת המותג"}</button>
           <button class="dash-btn" type="button" data-act="rotate">החלפת מפתח</button>
         </div>
+        <div class="brand-stats" hidden></div>
         <div class="brand-usage" hidden></div>`;
     }
 
@@ -1545,7 +1568,36 @@
       name: form.elements.name.value,
       allowed_domains: linesOf(form.elements.domains.value),
       monthly_limit: form.elements.limit.value.trim(),
+      store_name: form.elements.store_name ? form.elements.store_name.value.trim() : undefined,
     });
+
+    const topListHTML = (items) => items && items.length
+      ? `<ol>${items.map((i) => `<li><span>${esc(i.name)}</span><b>${nfmt(i.count)}</b></li>`).join("")}</ol>`
+      : `<p class="brand-muted">אין נתונים עדיין.</p>`;
+
+    /* The store's measurements: totals, shoppers, a 30-day bar strip (sessions = measurements). */
+    const nfmt = (v) => Number(v || 0).toLocaleString("en-US");
+    function brandStatsHTML(data) {
+      if (!data.linked) return `<p class="brand-warn">המותג לא מקושר לחנות. מלאו "שם החנות בדשבורד" בטופס כדי לראות כאן מדידות.</p>`;
+      const s = data.stats, max = Math.max(1, ...s.days.map((d) => d.sessions));
+      const bars = s.days.slice().reverse().map((d) =>
+        `<i title="${esc(d.day)}: ${d.sessions}" style="height:${Math.max(2, Math.round((d.sessions / max) * 100))}%"></i>`).join("");
+      return `
+        <div class="brand-kpis">
+          <div><span>מדידות</span><b>${nfmt(s.sessions)}</b></div>
+          <div><span>קונים ייחודיים</span><b>${nfmt(s.users)}</b></div>
+          <div><span>מדידות לקונה</span><b>${s.per_user ?? "—"}</b></div>
+          <div><span>קונים פעילים, 7 ימים</span><b>${nfmt(s.active_7d)}</b></div>
+          <div><span>חזרו למדוד</span><b>${s.repeat_rate == null ? "—" : s.repeat_rate + "%"}</b></div>
+          <div><span>מדידה אחרונה</span><b class="brand-last">${s.last_session_at ? esc(new Date(s.last_session_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })) : "—"}</b></div>
+        </div>
+        <div class="brand-tops">
+          <div><h3>מידות נפוצות</h3>${topListHTML(s.top_sizes)}</div>
+          <div><h3>בגדים נמדדים</h3>${topListHTML(s.top_garments)}</div>
+        </div>
+        <div class="spark" dir="ltr" role="img" aria-label="מדידות לכל יום, 30 הימים האחרונים">${bars}</div>
+        ${s.truncated ? `<p class="brand-warn">יש יותר מ-1,000 מדידות ב-30 הימים, והמספרים מוגבלים לאלה.</p>` : ""}`;
+    }
 
     $("brandCreate").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1580,6 +1632,26 @@
       try {
         if (act === "rotate") return putBrand(card, (await brandsApi(`/${id}/rotate-key`, {})).brand, "המפתח הוחלף. יש לעדכן את קוד ההטמעה באתר.");
         if (act === "toggle") return putBrand(card, (await brandsApi("/" + id, { active: !b.active })).brand, b.active ? "המותג כובה." : "המותג הופעל.");
+        if (act === "dashboard") {
+          const sel = $("storeFilter");
+          if (![...sel.options].some((o) => o.value === storeOfBrand(b))) {
+            card.querySelector(".brand-msg").textContent = "אין עדיין מדידות בחנות הזאת.";
+          } else {
+            sel.value = storeOfBrand(b);
+            sel.dispatchEvent(new Event("change"));
+            showView("overview");
+          }
+          btn.disabled = false;
+          return;
+        }
+        if (act === "stats") {
+          const box = card.querySelector(".brand-stats");
+          if (box.hidden) box.innerHTML = brandStatsHTML(await brandsApi(`/${id}/stats?_=` + Date.now()));
+          box.hidden = !box.hidden;
+          btn.setAttribute("aria-expanded", String(!box.hidden));
+          btn.disabled = false;
+          return;
+        }
         const box = card.querySelector(".brand-usage");
         if (box.hidden) box.innerHTML = usageTableHTML((await brandsApi(`/${id}/usage?_=` + Date.now())).days);
         box.hidden = !box.hidden;
