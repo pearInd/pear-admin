@@ -19,10 +19,12 @@ function fakeDb(tables, fail) {
       range: (a, b) => { rows = rows.slice(a, b + 1); return q; },
       insert: (row) => { op = "insert"; patch = row; return q; },
       update: (p) => { op = "update"; patch = p; return q; },
+      delete: () => { op = "delete"; return q; },
       then: (ok, bad) => {
         if (fail) return Promise.resolve({ data: null, error: fail }).then(ok, bad);
         if (op === "insert") { const r = { id: ID, active: true, ...patch }; tables[name].push(r); rows = [r]; }
         if (op === "update") rows.forEach((r) => Object.assign(r, patch));
+        if (op === "delete") tables[name] = tables[name].filter((r) => !rows.includes(r));
         return Promise.resolve({ data: rows.map((r) => ({ ...r })), error: null }).then(ok, bad);
       },
     };
@@ -92,7 +94,7 @@ test("tables not created yet: a clear answer, not a crash", async () => {
 test("every brands route is super-admin only", () => {
   const src = readFileSync(new URL("../server.js", import.meta.url), "utf8");
   const routes = src.match(/app\.\w+\("\/api\/admin\/brands[^\n]*/g);
-  assert.equal(routes.length, 7);
+  assert.equal(routes.length, 8);
   for (const r of routes) assert.match(r, /requireAdminAuth, requireSuperAdmin, brandsReady, /);
 });
 test("the shopper routes that cost money are closed here, ahead of their old handlers", () => {
@@ -101,4 +103,16 @@ test("the shopper routes that cost money are closed here, ahead of their old han
   assert.ok(gate > 0);
   for (const r of ['mountTokenRoute("/api/realtime-token")', 'mountTokenRoute("/api/tryon")', 'app.post("/api/classify-images"'])
     assert.ok(src.indexOf(r) > gate, r);
+});
+
+test("delete: only with the brand's exact name, and only that brand", async () => {
+  const tables = { brands: [{ id: ID, name: "Demo" }, { id: "22222222-2222-4222-8222-222222222222", name: "FOX" }], brand_usage: [] };
+  const h = make(tables);
+  for (const confirm of [undefined, "", "demo"]) {
+    assert.equal((await call(h.remove, { params: { id: ID }, body: { confirm } })).code, 400);
+  }
+  assert.equal(tables.brands.length, 2);
+  assert.equal((await call(h.remove, { params: { id: ID }, body: { confirm: " Demo " } })).code, 200);
+  assert.deepEqual(tables.brands.map((b) => b.name), ["FOX"]);
+  assert.equal((await call(h.remove, { params: { id: ID }, body: { confirm: "Demo" } })).code, 404);
 });
