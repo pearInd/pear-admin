@@ -1554,6 +1554,10 @@
       store_name: form.elements.store_name ? form.elements.store_name.value.trim() : undefined,
     });
 
+    const topListHTML = (items) => items && items.length
+      ? `<ol>${items.map((i) => `<li><span>${esc(i.name)}</span><b>${nfmt(i.count)}</b></li>`).join("")}</ol>`
+      : `<p class="brand-muted">אין נתונים עדיין.</p>`;
+
     /* The store's measurements: totals, shoppers, a 30-day bar strip (sessions = measurements). */
     const nfmt = (v) => Number(v || 0).toLocaleString("en-US");
     function brandStatsHTML(data) {
@@ -1566,6 +1570,13 @@
           <div><span>מדידות</span><b>${nfmt(s.sessions)}</b></div>
           <div><span>קונים ייחודיים</span><b>${nfmt(s.users)}</b></div>
           <div><span>מדידות לקונה</span><b>${s.per_user ?? "—"}</b></div>
+          <div><span>קונים פעילים, 7 ימים</span><b>${nfmt(s.active_7d)}</b></div>
+          <div><span>חזרו למדוד</span><b>${s.repeat_rate == null ? "—" : s.repeat_rate + "%"}</b></div>
+          <div><span>מדידה אחרונה</span><b class="brand-last">${s.last_session_at ? esc(new Date(s.last_session_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })) : "—"}</b></div>
+        </div>
+        <div class="brand-tops">
+          <div><h3>מידות נפוצות</h3>${topListHTML(s.top_sizes)}</div>
+          <div><h3>בגדים נמדדים</h3>${topListHTML(s.top_garments)}</div>
         </div>
         <div class="spark" dir="ltr" role="img" aria-label="מדידות לכל יום, 30 הימים האחרונים">${bars}</div>
         ${s.truncated ? `<p class="brand-warn">יש יותר מ-1,000 מדידות ב-30 הימים, והמספרים מוגבלים לאלה.</p>` : ""}`;

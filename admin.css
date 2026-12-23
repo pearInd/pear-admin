@@ -1172,4 +1172,12 @@ body, .ch-kpi b, .stat-card__num, .avg-num, .ch-big b, .ch-hbars b,
 .spark i:hover { opacity: 1; }
 .brand-card { transition: box-shadow .25s var(--pa-ease); }
 .brand-card:hover { box-shadow: 0 10px 30px rgba(13, 13, 13, .06); }
-@media (max-width: 640px) { .brand-kpis { grid-template-columns: 1fr; } }
+.brand-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.brand-last { font-size: 1rem !important; }
+.brand-tops { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.brand-tops h3 { margin: 0 0 8px; font-size: .85rem; color: var(--muted); font-weight: 600; }
+.brand-tops ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.brand-tops li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--pa-beige-deep); font-size: .9rem; }
+.brand-tops li b { font-variant-numeric: tabular-nums; }
+.brand-muted { color: var(--muted); font-size: .88rem; margin: 0; }
+@media (max-width: 640px) { .brand-kpis, .brand-tops { grid-template-columns: 1fr; } }

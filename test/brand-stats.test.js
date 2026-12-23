@@ -38,3 +38,25 @@ test("sessionStats: no shoppers gives no per-shopper figure, rows outside the wi
   assert.equal(s.per_user, null);
   assert.equal(s.truncated, true);
 });
+
+test("sessionStats: active shoppers, repeat rate, last session, top sizes and garments", () => {
+  const rows = [
+    { user_id: "u1", created_at: "2026-12-22T10:00:00Z", size: "M", garment_name: "Tee" },
+    { user_id: "u1", created_at: "2026-12-21T10:00:00Z", size: "M", garment_name: "Tee" },
+    { user_id: "u2", created_at: "2026-12-10T10:00:00Z", size: "L", garment_name: "Shorts" },
+    { user_id: null, created_at: "2026-12-22T11:00:00Z", size: "M", garment_name: "" },
+  ];
+  const s = sessionStats(rows, NOW);
+  assert.equal(s.active_7d, 1);                       // u2's only session is 12 days old
+  assert.equal(s.repeat_rate, 50);                    // u1 measured twice, u2 once
+  assert.equal(s.last_session_at, "2026-12-22T11:00:00.000Z");
+  assert.deepEqual(s.top_sizes[0], { name: "M", count: 3 });
+  assert.deepEqual(s.top_garments, [{ name: "Tee", count: 2 }, { name: "Shorts", count: 1 }]);
+});
+
+test("sessionStats: no sessions means no last session and no repeat rate", () => {
+  const s = sessionStats([], NOW);
+  assert.equal(s.last_session_at, null);
+  assert.equal(s.repeat_rate, null);
+  assert.deepEqual(s.top_sizes, []);
+});
