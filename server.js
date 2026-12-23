@@ -1439,6 +1439,12 @@ app.get("/api/admin/stores", requireAdminAuth, requireSuperAdmin, async (_req, r
       if (!r.store_name) continue;
       counts.set(r.store_name, (counts.get(r.store_name) || 0) + 1);
     }
+    // A brand's store is listed before its first session. A failed brand read only leaves it out.
+    const { data: brandRows } = await appSupabase.from("brands").select("name,store_name");
+    for (const b of brandRows || []) {
+      const name = b.store_name || b.name;
+      if (name && !counts.has(name)) counts.set(name, 0);
+    }
     const stores = [...counts.entries()]
       .map(([store_name, count]) => ({ store_name, count }))
       .sort((a, b) => b.count - a.count || a.store_name.localeCompare(b.store_name));
