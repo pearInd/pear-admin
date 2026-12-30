@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { contactKey, createOutreachHandlers, fetchProductHunt, latestMetrics, localDay, parseIngest, stageOf, summarize } from "../lib/outreach.js";
+import { contactKey, createOutreachHandlers, fetchProductHunt, latestMetrics, localDay, parseInbox, parseIngest, stageOf, summarize } from "../lib/outreach.js";
 
 const NOW = Date.parse("2026-12-30T12:00:00Z"), ago = (d) => new Date(NOW - d * 86_400_000).toISOString();
 
@@ -67,4 +67,37 @@ test("ingest and cron refuse without their secret, and when none is configured",
   assert.equal(status("ingestAuth", {}, {}), 503);
   assert.equal(status("cronAuth", env, { authorization: "Bearer c" }), 200);
   assert.equal(status("cronAuth", {}, { authorization: "Bearer undefined" }), 401);
+});
+
+const inbox = {
+  contacts: [{ key: "a", name: "A" }], events: [{ contact: "a", type: "accepted", at: ago(1) }, { contact: "a", type: "replied" }],
+  metrics: [{ source: "product_hunt", key: "votes", value: 7, captured_at: ago(0) }, { source: "linkedin", key: "followers", value: 3 }],
+};
+
+test("reading the inbox again later gives the same rows; an item without a time is refused, not dated today", () => {
+  const r = parseInbox(inbox, NOW);
+  assert.deepEqual(parseInbox(inbox, NOW + 3_600_000), r);
+  assert.deepEqual(r.contacts, [{ contact_key: "a", name: "A", accepted_at: ago(1) }]);
+  assert.deepEqual(r.metrics, [{ source: "producthunt", key: "votes", value: 7, captured_at: ago(0) }]);
+  assert.deepEqual(r.rejected.map((x) => [x.in, x.index, /updated_at/.test(x.reason)]), [["events", 1, true], ["metrics", 1, true]]);
+  const dated = parseInbox({ ...inbox, updated_at: ago(2) }, NOW);
+  assert.equal(dated.rejected.length, 0);
+  assert.equal(dated.contacts[0].replied_at, ago(2));
+  assert.throws(() => parseInbox([], NOW), /must be an object/);
+});
+
+test("refresh stores the inbox once per content, keeps the token out of the URL, and survives a store that is down", async () => {
+  let item = inbox, down = false, stored = 0; const asked = [];
+  const db = { rpc: async () => { stored += 1; return { data: 1 }; }, from: () => ({ upsert: async () => ({ data: null }) }) };
+  const h = createOutreachHandlers({ getClient: () => db, now: () => NOW, log: { log() {}, error() {} },
+    env: { GLOBAL_CONFIG: "https://global-config.vercel.com/ecfg_x?token=secret" },
+    fetchImpl: async (u, o) => { asked.push([u, o.headers.Authorization]); return down ? new Response("", { status: 500 }) : new Response(JSON.stringify(item)); } });
+  const refresh = async () => { let out; await h.refresh({}, { set() {}, status() { return this; }, json(b) { out = b; } }); return out; };
+  assert.deepEqual([(await refresh()).updated, (await refresh()).updated, stored], [true, false, 1]);
+  assert.deepEqual(asked[0], ["https://global-config.vercel.com/ecfg_x/item/outreach_inbox", "Bearer secret"]);
+  item = { ...inbox, updated_at: ago(0) };
+  assert.equal((await refresh()).updated, true);
+  down = true;
+  const r = await refresh();
+  assert.deepEqual([r.ok, r.inbox.state, stored], [true, "error", 2]);
 });

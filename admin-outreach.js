@@ -92,8 +92,7 @@ window.PearOutreach = (root, { api, esc, skeleton, get, put, isOpen }) => {
     const value = (key) => list.find((m) => m.source === "producthunt" && m.key === key);
     const votes = value("votes"), left = Date.parse(ph.launch_at) - Date.now(), daysLeft = Math.ceil(left / 86_400_000);
     const when = left > 0 ? `ההשקה ביום ראשון 3.1 בשעה 10:01, ${daysLeft === 1 ? "בעוד פחות מיממה" : `בעוד ${daysLeft} ימים`}` : "ההשקה: יום ראשון 3.1";
-    const note = !ph.configured ? "חסרים PRODUCT_HUNT_TOKEN ו-PRODUCT_HUNT_SLUG בשרת."
-      : !votes ? "עדיין אין נתונים מ-Product Hunt על העמוד הזה."
+    const note = !votes ? "עדיין אין נתונים מ-Product Hunt. הם יופיעו כאן כשהסוכן ישלח אותם."
       : `עודכן ${new Date(votes.captured_at).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}`;
     const max = Math.max(1, ...ph.votes);
     const stat = (label, m, prefix = "") => `<div><b>${m ? prefix + num(m.value) : "–"}</b><span>${label}</span></div>`;
@@ -139,10 +138,13 @@ window.PearOutreach = (root, { api, esc, skeleton, get, put, isOpen }) => {
     try {
       let d = await api("/outreach?_=" + Date.now());
       render(d);
-      if (d.product_hunt.configured && (await api("/outreach/producthunt", {})).state === "updated") render(d = await api("/outreach?_=" + Date.now()));
+      const r = await api("/outreach/refresh", {});
+      if (r.updated) render(d = await api("/outreach?_=" + Date.now()));
+      const bad = r.inbox.rejected.length, trouble = r.inbox.state === "error" && !bad ? "תיבת הנתונים של הסוכנים לא נקראה. מוצגים הנתונים שנשמרו."
+        : bad ? `${bad === 1 ? "פריט אחד מתיבת הסוכנים לא נשמר" : bad + " פריטים מתיבת הסוכנים לא נשמרו"}. הסיבה הראשונה: ${r.inbox.rejected[0].reason}` : "";
       /* The browser keeps the newest 300; the full list arrives a moment later. */
       put("outreach", { ...d, contacts: d.contacts.slice(0, 300) });
-      el.error.hidden = true;
+      el.error.textContent = trouble; el.error.hidden = !trouble;
     } catch (err) {
       el.error.textContent = err.message; el.error.hidden = false;
       if (!data) ["kpis", "ph", "funnel", "metrics", "days", "rows"].forEach((k) => draw(k, `<!---->`));

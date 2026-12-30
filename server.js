@@ -184,7 +184,7 @@ const authLimiter     = rateLimit({ windowMs: 60_000, max: 10 });   // admin log
 const resetLimiter    = rateLimit({ windowMs: 15 * 60_000, max: 5 }); // password reset - per IP, tighter than login
 const classifyLimiter = rateLimit({ windowMs: 60_000, max: 20 });   // garment front/back classification - calls Gemini
 const ingestLimiter   = rateLimit({ windowMs: 60_000, max: 120 });  // outreach agents, and a brake on guessing their secret
-const inviteLimiter   = rateLimit({ windowMs: 60_000, max: 20 });   // invite text - calls Gemini
+const inviteLimiter   = rateLimit({ windowMs: 60_000, max: 20 });   // invite text - calls a paid model
 const storeCatalogLimiter = rateLimit({ windowMs: 60_000, max: 30 }); // "Complete the Look" store-scoped catalog reads
 
 /* ── CORS enforcement ────────────────────────────────────────────────────────
@@ -1481,13 +1481,13 @@ app.get("/api/admin/brands/:id/usage", requireAdminAuth, requireSuperAdmin, bran
 app.get("/api/admin/brands/:id/stats", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.stats);
 
 /* Outreach and meetings (lib/outreach.js, lib/meetings.js, lib/google.js). Super-admin only, except:
-   the agents' ingest (shared secret), the Product Hunt cron (CRON_SECRET), and Google's redirect
+   the agents' ingest (shared secret), the hourly refresh cron (CRON_SECRET), and Google's redirect
    back (a signed state that only a super-admin's "connect" could have produced). */
 const superAdmin = [requireAdminAuth, requireSuperAdmin, brandsReady];
 const outreach = createOutreachHandlers({ getClient: () => appSupabase });
 app.post("/api/admin/outreach/ingest", ingestLimiter, outreach.ingestAuth, brandsReady, outreach.ingest);
-app.get("/api/admin/outreach/producthunt/cron", outreach.cronAuth, brandsReady, outreach.productHunt);
-app.post("/api/admin/outreach/producthunt", superAdmin, outreach.productHunt);
+app.get("/api/admin/outreach/refresh/cron", outreach.cronAuth, brandsReady, outreach.refresh);
+app.post("/api/admin/outreach/refresh", superAdmin, outreach.refresh);
 app.get("/api/admin/outreach", superAdmin, outreach.list);
 
 const meetings = createMeetingHandlers({ getClient: () => appSupabase, google: createGoogle({ getClient: () => appSupabase }) });

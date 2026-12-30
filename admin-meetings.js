@@ -143,7 +143,8 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put }) => {
         const r = await api("/meetings/prepare", values());
         f.subject.value = r.subject; f.invite_text.value = written = r.text;
         el.source.textContent = r.source === "ai" ? "הטקסט נכתב לפי המותג והאתר שלו. אפשר לערוך אותו לפני השליחה."
-          : r.why === "unconfigured" ? "זה נוסח קבוע: חסר GEMINI_API_KEY בשרת. אפשר לערוך אותו." : "זה נוסח קבוע, כי הכתיבה האוטומטית לא הצליחה. אפשר לערוך או לנסות שוב.";
+          : r.why === "credit" ? "זה נוסח קבוע: אין קרדיט ב-Vercel AI Gateway. אפשר לערוך אותו."
+          : r.why === "unconfigured" ? "זה נוסח קבוע: הכתיבה האוטומטית אינה זמינה בשרת הזה. אפשר לערוך אותו." : "זה נוסח קבוע, כי הכתיבה האוטומטית לא הצליחה. אפשר לערוך או לנסות שוב.";
       } catch (err) { if (!now) showText(false); throw err; }
       finally { el.text.classList.remove("is-writing"); }
     },

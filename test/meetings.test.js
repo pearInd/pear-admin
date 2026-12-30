@@ -57,6 +57,17 @@ test("the invite prompt carries the site's words and no address; a failure falls
   assert.equal((await writeInvite(client, io({ subject: "S", text: "pk_live_12345678" }))).source, "template");
   assert.equal((await writeInvite(client, { log: silent })).why, "unconfigured");
   assert.equal(siteFacts("<p>nothing</p>"), "");
+
+  let asked;
+  const gateway = (res) => ({ gatewayToken: "oidc", log: silent, lookup: io().lookup, fetchImpl: async (u, o) => {
+    if (!String(u).startsWith("https://ai-gateway.vercel.sh/")) return new Response("");
+    asked = o; return res;
+  } });
+  const answer = new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ subject: "S", text: "T" }) } }] }));
+  assert.deepEqual(await writeInvite(client, gateway(answer)), { subject: "S", text: "T", source: "ai" });
+  assert.equal(asked.headers.Authorization, "Bearer oidc");
+  const poor = await writeInvite(client, gateway(new Response("{}", { status: 402 })));
+  assert.deepEqual([poor.source, poor.why], ["template", "credit"]);
 });
 
 test("the refresh token is unreadable without the secret; the OAuth state is signed and expires", () => {
