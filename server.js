@@ -184,7 +184,7 @@ const authLimiter     = rateLimit({ windowMs: 60_000, max: 10 });   // admin log
 const resetLimiter    = rateLimit({ windowMs: 15 * 60_000, max: 5 }); // password reset - per IP, tighter than login
 const classifyLimiter = rateLimit({ windowMs: 60_000, max: 20 });   // garment front/back classification - calls Gemini
 const ingestLimiter   = rateLimit({ windowMs: 60_000, max: 120 });  // outreach agents, and a brake on guessing their secret
-const inviteLimiter   = rateLimit({ windowMs: 60_000, max: 20 });   // invite text - calls a paid model
+const inviteLimiter   = rateLimit({ windowMs: 60_000, max: 20 });   // invite text and meeting preparation - call a paid model
 const storeCatalogLimiter = rateLimit({ windowMs: 60_000, max: 30 }); // "Complete the Look" store-scoped catalog reads
 
 /* ── CORS enforcement ────────────────────────────────────────────────────────
@@ -1496,6 +1496,8 @@ app.post("/api/admin/meetings", superAdmin, meetings.save);
 app.post("/api/admin/meetings/prepare", inviteLimiter, superAdmin, meetings.prepare);
 app.post("/api/admin/meetings/:id", superAdmin, meetings.save);
 app.post("/api/admin/meetings/:id/send", superAdmin, meetings.send);
+app.post("/api/admin/meetings/:id/notes", superAdmin, meetings.notes);
+app.post("/api/admin/meetings/:id/prep", inviteLimiter, superAdmin, meetings.prep);
 app.post("/api/admin/meetings/:id/delete", superAdmin, meetings.remove);
 app.post("/api/admin/google/connect", superAdmin, meetings.googleConnect);
 app.get("/api/admin/google/callback", authLimiter, brandsReady, meetings.googleCallback);

@@ -467,17 +467,6 @@
 
       <div id="viewBrands" class="view" hidden dir="rtl">
         <div id="brandSummary" class="brand-summary" hidden></div>
-        <details class="card brand-new">
-          <summary><span class="brand-new__plus" aria-hidden="true">+</span> מותג חדש</summary>
-          <form id="brandCreate" class="brand-form" novalidate>
-            <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" autocomplete="off"></label>
-            <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="2" dir="ltr" placeholder="fox.co.il"></textarea></label>
-            <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr"></label>
-            <label class="brand-field"><span>שם החנות בדשבורד (ריק = שם המותג)</span><input name="store_name" maxlength="80" autocomplete="off"></label>
-            <button class="dash-btn" type="submit">יצירת מותג</button>
-            <p class="brand-msg" role="status"></p>
-          </form>
-        </details>
         <p id="brandsState" class="empty" role="status" hidden></p>
         <div id="brandsRoot">${skeleton.blocks(2, "sk-card")}</div>
       </div>
@@ -494,7 +483,29 @@
         <h2 id="fullPageTitle" class="full-page-title"></h2>
       </div>
       <div id="fullPageContent" class="full-page-content"></div>
-    </div>`;
+    </div>
+
+    <!-- Outside the shell, which goes inert while one of these is open. -->
+    <div class="sheet-back" id="sheetBack"></div>
+    <section class="sheet sheet--detail" id="detailSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
+    <section class="sheet sheet--create" id="createSheet" role="dialog" aria-label="יצירה" dir="rtl" tabindex="-1" inert>
+      <div class="seg" role="group" aria-label="מה ליצור"><button type="button" data-create="meeting">פגישה</button><button type="button" data-create="brand">מותג ומפתח</button></div>
+      <div class="sheet__scroll">
+        <div id="createMeeting"></div>
+        <div id="createBrand" hidden>
+          <h2 class="card__title">מותג חדש</h2>
+          <form id="brandCreate" class="brand-form" novalidate>
+            <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" autocomplete="off"></label>
+            <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="2" dir="ltr" placeholder="fox.co.il"></textarea></label>
+            <label class="brand-field"><span>מגבלת מדידות לחודש (ריק = ללא)</span><input name="limit" inputmode="numeric" dir="ltr"></label>
+            <label class="brand-field"><span>שם החנות בדשבורד (ריק = שם המותג)</span><input name="store_name" maxlength="80" autocomplete="off"></label>
+            <button class="dash-btn is-primary" type="submit">יצירת מותג ומפתח</button>
+            <p class="brand-msg" role="status"></p>
+          </form>
+        </div>
+      </div>
+    </section>
+    <button type="button" class="fab" id="fab" data-super hidden aria-label="יצירת פגישה או מותג" aria-expanded="false" aria-controls="createSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
   }
 
   /* ── Show login form - email + password against Supabase Auth ───────────────
@@ -1554,9 +1565,54 @@
       get: (name) => cacheGet(cacheKey(name)), put: (name, v) => cachePut(cacheKey(name), v),
       isOpen: (name) => shownFor === email && currentView === name,
     };
+    /* ── Sheets over the page: one meeting, and the "+" panel ── */
+    const fab = $("fab"), back = $("sheetBack"), shell = document.querySelector(".app-shell");
+    let openSheet = null;
+    function makeSheet(node) {
+      let from = null;
+      const self = {
+        body: node, beforeClose: null,
+        open(label) {
+          if (openSheet && openSheet !== self) openSheet.drop();
+          if (openSheet !== self) from = document.activeElement;
+          openSheet = self;
+          if (label) node.setAttribute("aria-label", label);
+          shell.inert = true; node.inert = false;
+          node.classList.add("is-open"); back.classList.add("is-open");
+          fab.classList.toggle("is-open", node.id === "createSheet"); fab.setAttribute("aria-expanded", String(node.id === "createSheet"));
+          fab.inert = node.id !== "createSheet";
+          node.focus({ preventScroll: true });
+        },
+        drop() {
+          openSheet = null;
+          node.inert = true; shell.inert = false; fab.inert = false;
+          node.classList.remove("is-open"); back.classList.remove("is-open"); fab.classList.remove("is-open"); fab.setAttribute("aria-expanded", "false");
+          if (from?.isConnected) from.focus({ preventScroll: true });
+        },
+        /* true once closed; a sheet with unsaved words may refuse */
+        async close() {
+          if (openSheet !== self) return true;
+          if (self.beforeClose && !(await self.beforeClose())) return false;
+          if (openSheet === self) self.drop();
+          return true;
+        },
+      };
+      return self;
+    }
+    const detailSheet = makeSheet($("detailSheet")), createSheet = makeSheet($("createSheet"));
+    function pickCreate(what) {
+      $("createMeeting").hidden = what !== "meeting"; $("createBrand").hidden = what !== "brand";
+      document.querySelectorAll("[data-create]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.create === what)));
+    }
+    function openCreate(what) { pickCreate(what); createSheet.open(); if (what === "meeting") rooms.meetings.opened(); }
+    fab.addEventListener("click", () => openSheet === createSheet ? createSheet.close() : openCreate(currentView === "brands" ? "brand" : "meeting"));
+    back.addEventListener("click", () => openSheet?.close());
+    document.querySelectorAll("[data-create]").forEach((b) => b.addEventListener("click", () => openCreate(b.dataset.create)));
+    document.onkeydown = (e) => { if (e.key === "Escape" && openSheet) openSheet.close(); };
+
     const rooms = {
       outreach: window.PearOutreach?.($("viewOutreach"), roomContext),
-      meetings: window.PearMeetings?.($("viewMeetings"), roomContext),
+      meetings: window.PearMeetings?.($("viewMeetings"), { ...roomContext, form: $("createMeeting"), sheet: detailSheet, compose: () => openCreate("meeting"), closeCreate: () => createSheet.close() }),
     };
 
     let distFailed = false;
@@ -1839,8 +1895,9 @@
       btn.disabled = true; msg.textContent = "";
       try {
         await brandsApi("", brandFormBody(form));
-        form.reset(); msg.textContent = "המותג נוצר.";
+        form.reset();
         await loadBrands();
+        await createSheet.close(); showView("brands");
       } catch (err) { msg.textContent = err.message; }
       btn.disabled = false;
     });

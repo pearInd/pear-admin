@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanMeeting, createMeetingHandlers, eventFor, fromLocal, icsFor, mailFor, siteFacts, toLocal, writeInvite } from "../lib/meetings.js";
+import { cleanMeeting, cleanNotes, createMeetingHandlers, eventFor, fromLocal, icsFor, mailFor, siteFacts, toLocal, writeInvite } from "../lib/meetings.js";
+import { PREP, readSite, writePrep } from "../lib/prep.js";
 import { GoogleError, readState, seal, signState, unseal } from "../lib/google.js";
 
 const NOW = Date.parse("2026-12-30T12:00:00Z"), silent = { log() {}, error() {} };
@@ -125,4 +126,55 @@ test("send: no mail without an event, and a refusal of ours leaves a draft", asy
   const past = { ...stored(), starts_at: "2026-12-01T08:00:00.000Z" };
   assert.deepEqual(await press(past, { insertEvent: never }), { status: 502, mails: [] });
   assert.equal(past.status, "draft");
+});
+
+test("our notes stay ours: not in the mail, the .ics, the event or the invite prompt", async () => {
+  const secret = "רק-אצלנו", m = { ...cleanMeeting({ ...form, purpose: secret, highlights: secret }, NOW), id: "10fc3fff-37b4-4206-89d5-b48b3a19522a", created_at: new Date(NOW).toISOString(),
+    notes: secret, prep: { ask: secret } };
+  assert.equal(m.purpose, secret);
+  const mail = mailFor(m, "https://meet.google.com/abc");
+  assert.doesNotMatch(JSON.stringify(mail) + icsFor(m, "x") + JSON.stringify(eventFor(m)), new RegExp(secret));
+  let sent = "";
+  await writeInvite({ ...m, site_domain: null }, { gatewayToken: "t", log: silent, fetchImpl: async (u, o) => { sent += o.body; return new Response("{}", { status: 500 }); } });
+  assert.ok(sent && !sent.includes(secret));
+});
+
+test("notes: only the fields that were sent, no brand key, a cap", () => {
+  assert.deepEqual(cleanNotes({ notes: " a\r\nb ", purpose: "" }), { notes: "a\nb", purpose: null });
+  assert.deepEqual(Object.keys(cleanNotes({ prep: { ask: "x", evil: 1 } }).prep), PREP);
+  assert.throws(() => cleanNotes({ notes: "pk_live_12345678" }));
+  assert.throws(() => cleanNotes({ prep: { ask: "pk_live_12345678" } }));
+  assert.throws(() => cleanNotes({ purpose: "x".repeat(1001) }));
+});
+
+const pages = {
+  "https://shop.co.il/": `<title>Shop</title><meta name="description" content="בגדי נשים"><script src="https://cdn.shopify.com/x.js"></script><script>var pk_live_12345678</script>
+    <a href="https://elsewhere.com/returns">returns</a><a href="/pages/%D7%98%D7%91%D7%9C%D7%AA-%D7%9E%D7%99%D7%93%D7%95%D7%AA">עזרה</a><a href="/policies/x"><b>החזרות והחלפות</b></a>`,
+  "https://shop.co.il/pages/%D7%98%D7%91%D7%9C%D7%AA-%D7%9E%D7%99%D7%93%D7%95%D7%AA": "<p>טבלת מידות S M L</p><script src='https://app.kiwisizing.com/a.js'></script>",
+  "https://shop.co.il/policies/x": "<p>אפשר להחזיר תוך 14 ימים pk_live_12345678</p>",
+};
+const web = (model) => ({ log: silent, now: () => NOW, lookup: async () => [{ address: "93.184.216.34", family: 4 }], fetchImpl: async (u, o) => {
+  if (String(u).startsWith("https://ai-gateway")) return model(o);
+  assert.ok(pages[u], "unexpected fetch " + u); return new Response(pages[u]);
+} });
+
+test("preparation: platform, size tool, size guide and returns come from the store's own pages", async () => {
+  const site = await readSite("shop.co.il", web());
+  assert.deepEqual([site.platform, site.size_tool, site.about], ["Shopify", "Kiwi Sizing", "Shop\nבגדי נשים"]);
+  assert.match(site.size_guide, /S M L/); assert.match(site.returns, /14 ימים/);
+  assert.doesNotMatch(JSON.stringify(site), /pk_|elsewhere/);
+});
+
+test("preparation: the model's words, the code's platform; without a model or a site there is still a list", async () => {
+  const m = { brand_name: "Shop", site_domain: "shop.co.il", contact_email: "dana@shop.co.il", notes: "פרטי", meeting_type: "דמו" };
+  let asked = "";
+  const good = await writePrep(m, { ...web((o) => { asked = o.body; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ sells: "a", sizing: "b", talking: "c", bring: "d", ask: "e" }) } }] })); }), gatewayToken: "t" });
+  assert.deepEqual([good.source, good.talking, good.site], ["ai", "c", true]);
+  assert.match(good.platform, /Shopify/);
+  assert.doesNotMatch(asked, /dana@|פרטי|pk_live/);
+  const poor = await writePrep(m, { ...web(() => new Response("{}", { status: 402 })), gatewayToken: "t" });
+  assert.deepEqual([poor.source, poor.why], ["template", "credit"]);
+  const blind = await writePrep({ ...m, site_domain: null }, web());
+  assert.equal(blind.site, false);
+  assert.ok(PREP.every((k) => blind[k]));
 });

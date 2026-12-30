@@ -96,6 +96,13 @@ CREATE TABLE IF NOT EXISTS public.meetings (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   sent_at         TIMESTAMPTZ
 );
+-- What the meeting is about and how we prepare for it. Internal: never in the invite, the mail or the calendar event.
+ALTER TABLE public.meetings
+  ADD COLUMN IF NOT EXISTS meeting_type TEXT,
+  ADD COLUMN IF NOT EXISTS purpose      TEXT,
+  ADD COLUMN IF NOT EXISTS highlights   TEXT,
+  ADD COLUMN IF NOT EXISTS notes        TEXT,
+  ADD COLUMN IF NOT EXISTS prep         JSONB;                         -- six editable texts, see PREP in lib/meetings.js
 CREATE INDEX IF NOT EXISTS meetings_starts_idx ON public.meetings (starts_at DESC);
 
 -- The one Google connection. The refresh token is stored encrypted (AES-256-GCM, lib/google.js).
