@@ -1,0 +1,117 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { cleanMeeting, createMeetingHandlers, eventFor, fromLocal, icsFor, mailFor, siteFacts, toLocal, writeInvite } from "../lib/meetings.js";
+import { GoogleError, readState, seal, signState, unseal } from "../lib/google.js";
+
+const NOW = Date.parse("2026-12-30T12:00:00Z"), silent = { log() {}, error() {} };
+const form = { brand_name: "FOX", site_domain: "https://www.fox.co.il/a", contact_name: "Dana", contact_email: "Dana@fox.co.il",
+  date: "2027-01-05", time: "10:30", duration_min: 30, lang: "he", subject: "PEAR x FOX", invite_text: "שלום" };
+
+test("Israeli wall time, winter and summer; the skipped hour does not exist", () => {
+  assert.equal(new Date(fromLocal("2027-01-05", "10:30")).toISOString(), "2027-01-05T08:30:00.000Z");
+  assert.equal(new Date(fromLocal("2027-07-05", "10:30")).toISOString(), "2027-07-05T07:30:00.000Z");
+  assert.equal(fromLocal("2027-03-26", "02:30"), null);
+  assert.equal(fromLocal("2027-02-30", "10:00"), null);
+  assert.deepEqual(toLocal(Date.parse("2027-07-05T07:30:00Z")), { date: "2027-07-05", time: "10:30" });
+});
+
+test("a meeting is checked before it is stored, and never holds a brand key", () => {
+  const m = cleanMeeting(form, NOW);
+  assert.deepEqual([m.site_domain, m.contact_email, m.starts_at], ["fox.co.il", "dana@fox.co.il", "2027-01-05T08:30:00.000Z"]);
+  for (const bad of [{ contact_email: "a@b" }, { contact_email: "a@b.co, c@d.co" }, { date: "2026-01-01" }, { duration_min: 5 }, { invite_text: "" },
+    { invite_text: "key pk_live_12345678" }, { brand_name: "" }]) assert.throws(() => cleanMeeting({ ...form, ...bad }, NOW), JSON.stringify(bad));
+});
+
+test("the event: Israeli time zone, a Meet link, a fixed id, and nobody Google could write to", () => {
+  const e = eventFor({ ...cleanMeeting(form, NOW), id: "10FC3fff-37b4-4206-89d5-b48b3a19522a" });
+  assert.equal(e.id, "10fc3fff37b4420689d5b48b3a19522a");
+  assert.deepEqual([e.start, e.end], [{ dateTime: "2027-01-05T10:30:00", timeZone: "Asia/Jerusalem" }, { dateTime: "2027-01-05T11:00:00", timeZone: "Asia/Jerusalem" }]);
+  assert.equal(e.attendees, undefined);
+  assert.equal(e.conferenceData.createRequest.conferenceSolutionKey.type, "hangoutsMeet");
+});
+
+test("the mail: from PEAR, Itai in copy, the extra address hidden, a valid .ics", () => {
+  const m = { ...cleanMeeting({ ...form, extra_email: "Private@gmail.com", contact_name: 'Dana "D" <b>', invite_text: "שלום, " + "א".repeat(200) + "\n<b>;" }, NOW), id: "10fc3fff-37b4-4206-89d5-b48b3a19522a", created_at: new Date(NOW).toISOString() };
+  const mail = mailFor(m, "https://meet.google.com/abc");
+  assert.deepEqual([mail.from, mail.reply_to, mail.to, mail.cc, mail.bcc], ["Yair, PEAR <yair@pear-ai.io>", "yair@pear-ai.io", ["dana@fox.co.il"], ["itai@pear-ai.io"], ["private@gmail.com"]]);
+  assert.match(mail.text, /10:30 \(שעון ישראל\)[\s\S]*meet\.google\.com\/abc/);
+  assert.match(mail.html, /&lt;b&gt;/);
+  const ics = icsFor(m, "https://meet.google.com/abc");
+  assert.equal(Buffer.from(mail.attachments[0].content, "base64").toString(), ics);
+  assert.doesNotMatch(mail.text + mail.html + ics, /private@gmail/);
+  assert.ok(ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75));
+  const flat = ics.replace(/\r\n /g, "");
+  for (const want of ["METHOD:REQUEST", "DTSTART:20270105T083000Z", "DTEND:20270105T090000Z", "mailto:dana@fox.co.il", "mailto:itai@pear-ai.io", "ORGANIZER", "\\n<b>\\;"]) assert.ok(flat.includes(want), want);
+});
+
+test("the invite prompt carries the site's words and no address; a failure falls back to the template", async () => {
+  const client = { brand_name: "FOX", contact_name: "Dana", site_domain: "fox.co.il", lang: "he", contact_email: "dana@fox.co.il" };
+  let sent;
+  const io = (answer) => ({ apiKey: "k", log: silent, lookup: async () => [{ address: "93.184.216.34", family: 4 }], fetchImpl: async (u, o) => {
+    if (!String(u).includes("generativelanguage")) return new Response("<title>FOX &amp; Co</title><meta content='Basics' name='description'>", { headers: { "content-type": "text/html" } });
+    sent = o; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] }));
+  } });
+  assert.deepEqual(await writeInvite(client, io({ subject: "S", text: "T" })), { subject: "S", text: "T", source: "ai" });
+  assert.match(sent.body, /FOX & Co\\\\nBasics/);
+  assert.doesNotMatch(sent.body, /dana@/);
+  assert.equal((await writeInvite(client, io({ subject: "S", text: "pk_live_12345678" }))).source, "template");
+  assert.equal((await writeInvite(client, { log: silent })).why, "unconfigured");
+  assert.equal(siteFacts("<p>nothing</p>"), "");
+});
+
+test("the refresh token is unreadable without the secret; the OAuth state is signed and expires", () => {
+  const s = seal("token", "secret");
+  assert.equal(unseal(s, "secret"), "token");
+  assert.throws(() => unseal(s, "other"));
+  const state = signState("a@b.co", "secret", NOW);
+  assert.equal(readState(state, "secret", NOW), "a@b.co");
+  assert.equal(readState(state, "secret", NOW + 11 * 60_000), null);
+  assert.equal(readState(state, "other", NOW), null);
+  assert.equal(readState("x", "secret", NOW), null);
+});
+
+/* One row, and the three filters `send` uses. */
+function fakeDb(row) {
+  return { from: () => {
+    let patch, tests = [];
+    const q = { update: (p) => (patch = p, q), select: () => q, eq: (k, v) => (tests.push((r) => r[k] === v), q), lt: (k, v) => (tests.push((r) => r[k] < v), q),
+      then: (ok) => { const hit = tests.every((t) => t(row)); if (hit) Object.assign(row, patch); return Promise.resolve({ data: hit ? [{ ...row }] : [], error: null }).then(ok); } };
+    return q;
+  } };
+}
+const press = async (row, google, resend = () => ({ status: 200 })) => {
+  const mails = [];
+  const h = createMeetingHandlers({ getClient: () => fakeDb(row), google: { accessToken: async () => "t", ...google }, now: () => NOW, log: silent, env: { RESEND_API_KEY: "k" }, wait: async () => {},
+    fetchImpl: async (u, o) => { assert.match(u, /api\.resend\.com/); mails.push(o.headers["Idempotency-Key"]); const r = resend(); return new Response(JSON.stringify(r), r); } });
+  let status = 200;
+  await h.send({ params: { id: row.id }, adminEmail: "a" }, { set() {}, status(c) { status = c; return this; }, json() {} });
+  return { status, mails };
+};
+const stored = () => ({ ...cleanMeeting(form, NOW), id: "10fc3fff-37b4-4206-89d5-b48b3a19522a", status: "draft", created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString() });
+const never = async () => assert.fail("must not be called");
+
+test("send: one event, one mail; a second press is refused", async () => {
+  const row = stored();
+  /* The Meet room is not ready in Google's first answer. */
+  const google = { insertEvent: async (_t, e) => e, getEvent: async () => ({ hangoutLink: "https://m" }) };
+  const r = await press(row, google);
+  assert.deepEqual([r.status, r.mails.length, row.status, row.meet_link], [200, 1, "sent", "https://m"]);
+  assert.deepEqual(await press(row, { insertEvent: never }), { status: 409, mails: [] });
+});
+
+test("send: a mail that failed is retried on the same event with the same key", async () => {
+  const row = stored();
+  const event = { ...eventFor(row), start: { dateTime: row.starts_at }, end: { dateTime: "2027-01-05T09:00:00Z" }, hangoutLink: "https://m" };
+  const first = await press(row, { insertEvent: async () => event }, () => ({ status: 500 }));
+  assert.deepEqual([first.status, row.status], [502, "failed"]);
+  const again = await press(row, { insertEvent: async () => { throw new GoogleError("dup", 409); }, getEvent: async () => event, patchEvent: never });
+  assert.deepEqual([again.status, again.mails], [200, first.mails]);
+});
+
+test("send: no mail without an event, and a refusal of ours leaves a draft", async () => {
+  const row = stored();
+  assert.deepEqual(await press(row, { insertEvent: async () => { throw new GoogleError("no", 403); } }), { status: 502, mails: [] });
+  const past = { ...stored(), starts_at: "2026-12-01T08:00:00.000Z" };
+  assert.deepEqual(await press(past, { insertEvent: never }), { status: 502, mails: [] });
+  assert.equal(past.status, "draft");
+});

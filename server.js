@@ -27,6 +27,9 @@ import { fileURLToPath } from "node:url";
 import { createDecartClient } from "@decartai/sdk";
 import { logTryOn } from "./lib/sheets.js";
 import { createBrandHandlers } from "./lib/brands.js";
+import { createOutreachHandlers } from "./lib/outreach.js";
+import { createGoogle } from "./lib/google.js";
+import { createMeetingHandlers } from "./lib/meetings.js";
 import { authSupabase, appSupabase } from "./lib/supabase.js";
 import { parsePairs, resolveScope, deriveStoreName, effectiveStore } from "./lib/store-scope.js";
 import { summarizeSizeHesitation } from "./lib/size-hesitation.js";
@@ -180,6 +183,8 @@ const proxyLimiter    = rateLimit({ windowMs: 60_000, max: 120 });  // image pro
 const authLimiter     = rateLimit({ windowMs: 60_000, max: 10 });   // admin login - brake password guessing
 const resetLimiter    = rateLimit({ windowMs: 15 * 60_000, max: 5 }); // password reset - per IP, tighter than login
 const classifyLimiter = rateLimit({ windowMs: 60_000, max: 20 });   // garment front/back classification - calls Gemini
+const ingestLimiter   = rateLimit({ windowMs: 60_000, max: 120 });  // outreach agents, and a brake on guessing their secret
+const inviteLimiter   = rateLimit({ windowMs: 60_000, max: 20 });   // invite text - calls Gemini
 const storeCatalogLimiter = rateLimit({ windowMs: 60_000, max: 30 }); // "Complete the Look" store-scoped catalog reads
 
 /* ── CORS enforcement ────────────────────────────────────────────────────────
@@ -249,7 +254,8 @@ app.use("/api", (req, res, next) => {
     );
     return res.status(403).json({ error: "forbidden", message: "Origin not allowed." });
   }
-  console.log(`[api] ${req.method} ${req.originalUrl}`);
+  // The path alone: Google's callback carries a one-time login code in its query.
+  console.log(`[api] ${req.method} ${req.originalUrl.split("?")[0]}`);
   next();
 });
 
@@ -1473,6 +1479,26 @@ app.post("/api/admin/brands/:id/rotate-key", requireAdminAuth, requireSuperAdmin
 app.post("/api/admin/brands/:id/delete", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.remove);
 app.get("/api/admin/brands/:id/usage", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.usage);
 app.get("/api/admin/brands/:id/stats", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.stats);
+
+/* Outreach and meetings (lib/outreach.js, lib/meetings.js, lib/google.js). Super-admin only, except:
+   the agents' ingest (shared secret), the Product Hunt cron (CRON_SECRET), and Google's redirect
+   back (a signed state that only a super-admin's "connect" could have produced). */
+const superAdmin = [requireAdminAuth, requireSuperAdmin, brandsReady];
+const outreach = createOutreachHandlers({ getClient: () => appSupabase });
+app.post("/api/admin/outreach/ingest", ingestLimiter, outreach.ingestAuth, brandsReady, outreach.ingest);
+app.get("/api/admin/outreach/producthunt/cron", outreach.cronAuth, brandsReady, outreach.productHunt);
+app.post("/api/admin/outreach/producthunt", superAdmin, outreach.productHunt);
+app.get("/api/admin/outreach", superAdmin, outreach.list);
+
+const meetings = createMeetingHandlers({ getClient: () => appSupabase, google: createGoogle({ getClient: () => appSupabase }) });
+app.get("/api/admin/meetings", superAdmin, meetings.list);
+app.post("/api/admin/meetings", superAdmin, meetings.save);
+app.post("/api/admin/meetings/prepare", inviteLimiter, superAdmin, meetings.prepare);
+app.post("/api/admin/meetings/:id", superAdmin, meetings.save);
+app.post("/api/admin/meetings/:id/send", superAdmin, meetings.send);
+app.post("/api/admin/meetings/:id/delete", superAdmin, meetings.remove);
+app.post("/api/admin/google/connect", superAdmin, meetings.googleConnect);
+app.get("/api/admin/google/callback", authLimiter, brandsReady, meetings.googleCallback);
 
 /* Authorization probe for the login screen. Sign-in itself is now plain
    Supabase signInWithPassword() straight from the browser — authentication no
