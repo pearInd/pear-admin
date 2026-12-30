@@ -101,3 +101,10 @@ test("refresh stores the inbox once per content, keeps the token out of the URL,
   const r = await refresh();
   assert.deepEqual([r.ok, r.inbox.state, stored], [true, "error", 2]);
 });
+
+test("a short time zone offset is read, and a misfit is not counted as an open contact", () => {
+  for (const at of ["2026-12-23T09:00+02", "2026-12-23T09:00+0200", "2026-12-23T09:00+02:00", "2026-12-23T07:00:00.000Z", "2026-12-23 09:00:00+02"])
+    assert.deepEqual(parseInbox({ contacts: [{ key: "a", request_sent_at: at }] }, NOW), { contacts: [{ contact_key: "a", request_sent_at: "2026-12-23T07:00:00.000Z" }], metrics: [], rejected: [] }, at);
+  assert.equal(parseInbox({ contacts: [{ key: "a", request_sent_at: "2026-12-23" }] }, NOW).rejected.length, 0);
+  assert.equal(stageOf({ status: "not_fit", accepted_at: ago(1) }), "not_fit");
+});

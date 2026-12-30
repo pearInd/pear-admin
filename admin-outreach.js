@@ -5,7 +5,7 @@
 window.PearOutreach = (root, { api, esc, skeleton, get, put, isOpen }) => {
   const REFRESH_MS = 60_000, STEP = 50;
   const STAGES = { new: "חדש", requested: "נשלחה בקשה", accepted: "אישרו", pitched: "נשלחה הצעה", followup: "פולואפ", replied: "ענו",
-    meeting: "פגישה", won: "נסגר", lost: "לא נסגר", not_interested: "לא מעוניינים", bounced: "מייל חזר" };
+    meeting: "פגישה", won: "נסגר", lost: "לא נסגר", not_interested: "לא מעוניינים", not_fit: "לא מתאים", bounced: "מייל חזר" };
   const METRICS = { followers: "עוקבים", impressions: "חשיפות", page_views: "צפיות בעמוד", visitors: "מבקרים", unique_visitors: "מבקרים ייחודיים",
     clicks: "קליקים", reactions: "תגובות אימוג'י", likes: "לייקים", comments: "תגובות", shares: "שיתופים", posts: "פוסטים", replies: "מענים", opened: "נפתחו", bounced: "חזרו" };
   const SOURCES = { linkedin: "לינקדאין", email: "מייל", producthunt: "Product Hunt" };
