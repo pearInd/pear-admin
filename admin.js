@@ -173,6 +173,28 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  /* ── What was on screen last time ─────────────────────────────────────────────
+     Every screen paints its last answer at once, then the server's, and touches the
+     page only when the two differ. It is kept in this browser per signed-in address
+     and wiped on logout or when the server refuses the session. */
+  const CACHE = "pear_admin_cache:", CACHE_MS = 7 * 86_400_000;
+  const cacheKeys = () => { try { return Object.keys(localStorage).filter((k) => k.startsWith(CACHE)); } catch { return []; } };
+  function cacheClear(keep) {
+    cacheKeys().forEach((k) => { if (!keep || !k.startsWith(keep)) localStorage.removeItem(k); });
+  }
+  function cacheGet(key) {
+    try { const c = JSON.parse(localStorage.getItem(CACHE + key)); return c && Date.now() - c.t < CACHE_MS ? c.v : null; } catch { return null; }
+  }
+  function cachePut(key, v) {
+    try { localStorage.setItem(CACHE + key, JSON.stringify({ t: Date.now(), v })); } catch { /* full or private mode: the screen just loads from the server */ }
+  }
+
+  const skeleton = {
+    num: `<i class="sk sk-num"></i>`,
+    rows: (cols, n) => Array.from({ length: n }, () => `<tr class="sk-row" aria-hidden="true">${`<td><i class="sk sk-line"></i></td>`.repeat(cols)}</tr>`).join(""),
+    blocks: (n, cls = "sk-item") => `<i class="sk ${cls}" aria-hidden="true"></i>`.repeat(n),
+  };
+
   /* Strong-password policy: length + at least one letter and one digit. Enforced
      here for immediate feedback, and again by Supabase (Dashboard → Authentication
      → Policies → Password Requirements) which is the copy that cannot be edited
@@ -233,12 +255,20 @@
         </button>
         <button type="button" class="nav-item" data-view="analytics">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
-          <span><b>גרפים ואנליטיקה</b><small>Analytics</small></span>
+          <span><b>גרפים<em> ואנליטיקה</em></b><small>Analytics</small></span>
         </button>
         <!-- Super-admins only: shown once whoami confirms the role; the server refuses anyone else. -->
-        <button type="button" class="nav-item" data-view="brands" id="navBrands" hidden>
+        <button type="button" class="nav-item" data-view="brands" data-super hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5L20 3M16 7l3 3"/></svg>
-          <span><b>מותגים ומפתחות</b><small>Brands</small></span>
+          <span><b>מותגים<em> ומפתחות</em></b><small>Brands</small></span>
+        </button>
+        <button type="button" class="nav-item" data-view="outreach" data-super hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3z"/></svg>
+          <span><b>אאוטריץ׳</b><small>Outreach</small></span>
+        </button>
+        <button type="button" class="nav-item" data-view="meetings" data-super hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10.5h18M9 15.5l2 2 4-4"/></svg>
+          <span><b>פגישות</b><small>Meetings</small></span>
         </button>
       </nav>
       <p class="sidebar__foot">Admin Dashboard</p>
@@ -252,20 +282,25 @@
           <span class="dash-top__sub">Session Analytics</span>
         </div>
         <h1 class="dash-top__title" id="viewTitle">סקירה</h1>
-        <div class="dash-top__actions">
+        <div class="dash-top__actions" id="topMenu">
           <!-- Super-admins only. Stays hidden until GET /api/admin/whoami confirms
                the session has no store scope; a merchant never sees it, and the
                server ignores the parameter it sets regardless. -->
           <label id="storeFilterWrap" class="store-filter" hidden>
             <span class="store-filter__label">חנות</span>
-            <select id="storeFilter" class="store-filter__select" aria-label="Filter dashboard by store">
+            <select id="storeFilter" class="store-filter__select" aria-label="סינון לפי חנות">
               <option value="">כל החנויות</option>
             </select>
           </label>
-          <button id="refreshBtn" class="dash-btn" type="button">רענון</button>
           <button id="clearBtn"   class="dash-btn" type="button">מחיקת נתונים</button>
           <button id="logoutBtn"  class="dash-btn" type="button">יציאה</button>
         </div>
+        <button id="refreshBtn" class="dash-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 4v7h-7"/></svg><span>רענון</span>
+        </button>
+        <button id="menuBtn" class="dash-btn" type="button" aria-label="אפשרויות" aria-expanded="false" aria-controls="topMenu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+        </button>
       </header>
 
       <div id="viewOverview" dir="rtl" class="view">
@@ -273,21 +308,21 @@
         <h2 class="card__title">מבט כללי</h2>
         <div class="stat-row">
           <div class="stat-card">
-            <span class="stat-card__num" id="statTotal">0</span>
+            <span class="stat-card__num" id="statTotal">${skeleton.num}</span>
             <span class="stat-card__label">מדידות</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__num" id="statVisitors">0</span>
+            <span class="stat-card__num" id="statVisitors">${skeleton.num}</span>
             <span class="stat-card__label">מבקרים ייחודיים</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__num" id="statGarments">0</span>
+            <span class="stat-card__num" id="statGarments">${skeleton.num}</span>
             <span class="stat-card__label">בגדים שנמדדו</span>
           </div>
         </div>
       </section>
 
-      <section class="card">
+      <section data-panel="users" class="card">
         <h2 class="card__title">משתמשים</h2>
         <div class="table-scroll">
           <table class="data-table">
@@ -307,14 +342,14 @@
       </section>
 
       <div class="two-col">
-      <section class="card">
+      <section data-panel="sessions" class="card">
         <h2 class="card__title">הבגדים הנמדדים ביותר</h2>
         <div id="garmentsList" class="rank-list"></div>
         <p id="garmentsEmpty" class="empty" hidden>עדיין אין נתוני בגדים.</p>
         <button id="btnShowAllGarments" class="dash-btn full-page-trigger" type="button">הצג הכל</button>
       </section>
 
-      <section class="card">
+      <section data-panel="sessions" class="card">
         <h2 class="card__title">המידות המבוקשות ביותר</h2>
         <div id="sizesList" class="rank-list"></div>
         <p id="sizesEmpty" class="empty" hidden>עדיין אין נתוני מידות.</p>
@@ -324,23 +359,23 @@
 
       <!-- Size hesitation (2026-11-25): GET /api/admin/size-hesitation, from the
            room's size switches and cart adds (room_events). -->
-      <section class="card" dir="rtl">
+      <section data-panel="hes" class="card" dir="rtl">
         <h2 class="card__title">התלבטות בין מידות</h2>
         <div class="stat-row stat-row--four">
           <div class="stat-card">
-            <span class="stat-card__num" id="hesTotal">0</span>
+            <span class="stat-card__num" id="hesTotal">${skeleton.num}</span>
             <span class="stat-card__label">לקוחות שהתלבטו</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__num" id="hesAvgSizes">-</span>
+            <span class="stat-card__num" id="hesAvgSizes">${skeleton.num}</span>
             <span class="stat-card__label">ממוצע מידות שנבדקו</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__num" id="hesCart">0</span>
+            <span class="stat-card__num" id="hesCart">${skeleton.num}</span>
             <span class="stat-card__label">הוסיפו לסל בסוף</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__num" id="hesRec">-</span>
+            <span class="stat-card__num" id="hesRec">${skeleton.num}</span>
             <span class="stat-card__label">בחרו בסוף את המידה המומלצת</span>
           </div>
         </div>
@@ -367,19 +402,19 @@
 
       <!-- Cart adds (2026-11-25): GET /api/admin/room-events?type=cart_add,cart_open,
            the room's add-to-cart button and cart icon (room_events). Refreshes by itself. -->
-      <section class="card" dir="rtl">
+      <section data-panel="cart" class="card" dir="rtl">
         <h2 class="card__title">הוספות לסל מתוך הממשק</h2>
         <div class="stat-row">
           <div class="stat-card">
-            <span class="stat-card__num" id="cartAdds">0</span>
+            <span class="stat-card__num" id="cartAdds">${skeleton.num}</span>
             <span class="stat-card__label">הוספות לסל</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__num" id="cartShoppers">0</span>
+            <span class="stat-card__num" id="cartShoppers">${skeleton.num}</span>
             <span class="stat-card__label">לקוחות שהוסיפו לסל</span>
           </div>
           <div class="stat-card">
-            <span class="stat-card__num" id="cartOpens">0</span>
+            <span class="stat-card__num" id="cartOpens">${skeleton.num}</span>
             <span class="stat-card__label">לחיצות על אייקון הסל</span>
           </div>
         </div>
@@ -403,7 +438,7 @@
         <p id="cartUpdated" class="rank-item__sub"></p>
       </section>
 
-      <section class="card">
+      <section data-panel="sessions" class="card">
         <h2 class="card__title">כל המדידות</h2>
         <div class="table-scroll">
           <table class="data-table">
@@ -421,7 +456,7 @@
           </table>
         </div>
         <button id="btnShowAllSessions" class="dash-btn full-page-trigger" type="button">הצג את כל הסשנים</button>
-        <p id="emptyState" class="empty" hidden>No sessions logged yet.</p>
+        <p id="emptyState" class="empty" hidden>עדיין אין מדידות.</p>
         <p id="dashError"  class="error" role="alert" hidden></p>
       </section>
       </div>
@@ -443,16 +478,19 @@
             <p class="brand-msg" role="status"></p>
           </form>
         </details>
-        <p id="brandsState" class="empty" role="status">טוען…</p>
-        <div id="brandsRoot"></div>
+        <p id="brandsState" class="empty" role="status" hidden></p>
+        <div id="brandsRoot">${skeleton.blocks(2, "sk-card")}</div>
       </div>
+
+      <div id="viewOutreach" class="view" hidden dir="rtl"></div>
+      <div id="viewMeetings" class="view" hidden dir="rtl"></div>
 
     </main>
     </div>
 
     <div id="fullPageView" class="full-page-view" hidden>
       <div class="full-page-header">
-        <button id="btnBackToDashboard" class="dash-btn" type="button">← חזרה לדשבורד</button>
+        <button id="btnBackToDashboard" class="dash-btn" type="button">חזרה לדשבורד</button>
         <h2 id="fullPageTitle" class="full-page-title"></h2>
       </div>
       <div id="fullPageContent" class="full-page-content"></div>
@@ -472,6 +510,8 @@
      var, which is also what makes the forgot-password flow meaningful — before,
      a completed reset changed a credential this form never consulted. */
   function showLogin() {
+    shownFor = null;
+    cacheClear();
     document.getElementById("app").innerHTML = loginMarkup();
 
     const emailForm     = document.getElementById("emailForm");
@@ -610,6 +650,7 @@
       // Authorization gate. Authenticated ≠ authorized: without this a valid
       // non-admin account would land on the dashboard shell and only discover it
       // is unwelcome when every panel failed to load.
+      let info = null;
       try {
         let resp = await probeWhoami(token);
 
@@ -678,6 +719,7 @@
           }
           return;
         }
+        info = await resp.json().catch(() => null);
       } catch (err) {
         console.error("[auth] authorization probe could not reach the server:", err?.message || err);
         await adminSupabase.auth.signOut();
@@ -689,7 +731,8 @@
       // than waiting for another SIGNED_IN that will not come.
       signInProbeInProgress = false;
       setBusy(false);
-      showDashboard(token);
+      cachePut(`${email}:role`, roleOf(info));   // the tabs are drawn with the first paint
+      showDashboard(token, email);
     });
 
     document.getElementById("forgotPasswordBtn")
@@ -977,23 +1020,50 @@
   }
 
   /* ── Render dashboard and boot data-fetching logic ──────────────────────── */
-  function showDashboard(accessToken) {
+  /* SIGNED_IN fires again whenever the tab regains focus, and beside getSession() on every
+     load. Rebuilding the page for the person already looking at it is a flash, and it loses
+     whatever they were typing. */
+  let shownFor = null;
+  /* store === null is the super-admin marker (server: req.storeScope). */
+  const roleOf = (info) => ({ super: Boolean(info && info.ok && info.store == null), store: typeof info?.store === "string" ? info.store : "" });
+
+  function showDashboard(accessToken, email) {
+    if (shownFor === email) return;
+    shownFor = email;
+    cacheClear(CACHE + email + ":");
     document.getElementById("app").innerHTML = shellMarkup();
-    startDashboard(accessToken);
+    startDashboard(accessToken, email);
   }
 
   /* ── All dashboard logic - unchanged except every fetch is authed ────────── */
-  function startDashboard(accessToken) {
+  function startDashboard(accessToken, email) {
     const $ = (id) => document.getElementById(id);
 
     /* Analytics room state: the two payloads PearCharts draws from. */
     let lastDist = null, lastHes = null, currentView = "overview";
-    const openedOnBrands = location.hash === "#brands";   // read before showView() rewrites the hash
+    const openedOn = location.hash.replace("#", "");   // read before showView() rewrites the hash
+
+    /* paint() draws a value only when it differs from the one on screen. */
+    const painted = {};
+    const cacheKey = (name) => `${email}:${name}`;
+    const storeKey = (name) => cacheKey(`${selectedStore || "*"}:${name}`);
+    function paint(name, v, draw) {
+      const sig = JSON.stringify(v);
+      if (painted[name] === sig) return;
+      painted[name] = sig;
+      draw(v);
+    }
 
     /* Always re-reads session so auto-refreshed tokens are picked up. */
     async function currentToken() {
       const { data: { session } } = await adminSupabase.auth.getSession();
       return session?.access_token || accessToken;
+    }
+
+    async function signedOut() {
+      if (shownFor !== email) return;            // several requests fail together; the login form opens once
+      await adminSupabase.auth.signOut();
+      showLogin();
     }
 
     async function authedFetch(url, opts = {}) {
@@ -1066,60 +1136,73 @@
 
       try {
         const who = await authedFetch("/api/admin/whoami?_=" + Date.now(), { cache: "no-store" });
+        if (who.status === 403) { await signedOut(); return; }
         if (!who.ok) return;
         const info = await who.json().catch(() => null);
-        // store === null is the super-admin marker (server: req.storeScope).
-        isSuperAdmin = Boolean(info && info.ok && info.store == null);
-        if (!isSuperAdmin) {
-          // A merchant is pinned server-side. Remember their store for the Clear
-          // label, and drop any stale filter this browser kept from a previous
-          // super-admin session on the same machine.
-          merchantStore = (info && typeof info.store === "string") ? info.store : "";
-          forgetStore();
-          syncClearButton();
-          return;
-        }
-
-        $("navBrands").hidden = false;
-        if (openedOnBrands) showView("brands");   // a direct link, now that the role is known
+        const role = roleOf(info);
+        applyRole(role);
+        cachePut(cacheKey("role"), role);
+        if (!isSuperAdmin) return;
 
         const res = await authedFetch("/api/admin/stores?_=" + Date.now(), { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json().catch(() => null);
-        const stores = Array.isArray(data && data.stores) ? data.stores : [];
+        const data = res.ok ? await res.json().catch(() => null) : null;
+        if (!data) return;
+        const stores = { total: typeof data.total === "number" ? data.total : null, stores: Array.isArray(data.stores) ? data.stores : [] };
+        applyStores(stores);
+        cachePut(cacheKey("stores"), stores);
+      } catch (err) {
+        console.error("[admin] initStoreFilter failed:", err);
+      }
+    }
 
-        const total = typeof data?.total === "number" ? data.total : null;
+    /* Applied twice on a return visit: from the last answer at once, then from the server's.
+       It only decides which tabs are drawn; every one of those requests is refused to anyone else. */
+    function applyRole(role) {
+      const was = isSuperAdmin;
+      isSuperAdmin = role.super;
+      document.querySelectorAll("[data-super]").forEach((b) => { b.hidden = !isSuperAdmin; });
+      if (!isSuperAdmin) {
+        // A merchant is pinned server-side. Remember their store for the Clear
+        // label, and drop any stale filter this browser kept from a previous
+        // super-admin session on the same machine.
+        merchantStore = role.store;
+        selectedStore = "";
+        $("storeFilterWrap").hidden = true;
+        forgetStore();
+        if (VIEWS[currentView].super) showView("overview");
+      } else if (!was && VIEWS[openedOn]?.super) showView(openedOn);   // a direct link, now that the role is known
+      syncClearButton();
+    }
+
+    function applyStores({ total, stores }) {
+      const sel = $("storeFilter");
+      paint("stores", { total, stores }, () => {
         sel.innerHTML =
           `<option value="">כל החנויות${total != null ? ` (${total})` : ""}</option>` +
           stores.map((s) =>
             `<option value="${esc(s.store_name)}">${esc(s.store_name === "unassigned" ? "לא משויך" : s.store_name)} (${s.count})</option>`
           ).join("");
-
-        // Promote the remembered filter only now, with the control on screen and
-        // the store confirmed to still exist — a store whose rows were all
-        // cleared would otherwise filter the dashboard to nothing.
-        selectedStore = stores.some((s) => s.store_name === rememberedStore)
-          ? rememberedStore
-          : "";
-        if (selectedStore !== rememberedStore) forgetStore();
-
-        sel.value = selectedStore;
-        syncClearButton();
-        wrap.hidden = false;
-
-        sel.addEventListener("change", () => {
-          selectedStore = sel.value || "";
-          try {
-            if (selectedStore) localStorage.setItem(STORE_KEY, selectedStore);
-            else localStorage.removeItem(STORE_KEY);
-          } catch { /* private mode — the filter still works for this session */ }
-          syncClearButton();
-          loadSessions();
-        });
-      } catch (err) {
-        console.error("[admin] initStoreFilter failed:", err);
-      }
+      });
+      // Promote the remembered filter only now, with the control on screen and
+      // the store confirmed to still exist — a store whose rows were all
+      // cleared would otherwise filter the dashboard to nothing.
+      selectedStore = stores.some((s) => s.store_name === rememberedStore) ? rememberedStore : "";
+      if (selectedStore !== rememberedStore) { forgetStore(); rememberedStore = ""; }
+      sel.value = selectedStore;
+      syncClearButton();
+      $("storeFilterWrap").hidden = false;
     }
+
+    $("storeFilter").addEventListener("change", (e) => {
+      selectedStore = rememberedStore = e.target.value || "";
+      try {
+        if (selectedStore) localStorage.setItem(STORE_KEY, selectedStore);
+        else localStorage.removeItem(STORE_KEY);
+      } catch { /* private mode — the filter still works for this session */ }
+      syncClearButton();
+      paintCached();
+      loadSessions();
+    });
 
     /* ── Logout ─────────────────────────────────────────────────────────── */
     const logoutBtn = $("logoutBtn");
@@ -1154,7 +1237,17 @@
 
     /* ── Refresh / clear ────────────────────────────────────────────────── */
     const refreshBtn = $("refreshBtn");
-    if (refreshBtn) refreshBtn.addEventListener("click", () => loadSessions());
+    if (refreshBtn) refreshBtn.addEventListener("click", async () => {
+      refreshBtn.classList.add("is-busy"); refreshBtn.disabled = true;
+      await Promise.all([loadSessions(), currentView === "brands" ? loadBrands() : rooms[currentView]?.refresh()]);
+      refreshBtn.classList.remove("is-busy"); refreshBtn.disabled = false;
+    });
+    const menuBtn = $("menuBtn"), topMenu = $("topMenu");
+    const openMenu = (on) => { topMenu.classList.toggle("is-open", on); menuBtn.setAttribute("aria-expanded", String(on)); };
+    menuBtn.addEventListener("click", () => openMenu(!topMenu.classList.contains("is-open")));
+    $("dashboardView").addEventListener("click", (e) => { if (!e.target.closest(".dash-top")) openMenu(false); });
+    topMenu.addEventListener("click", (e) => { if (e.target.closest("button")) openMenu(false); });
+    topMenu.addEventListener("change", () => openMenu(false));
 
     /* Scoped to whatever the dashboard is currently showing. The confirm names
        the store explicitly, so "Clear FOX" can never be read as "clear everything"
@@ -1164,10 +1257,8 @@
     if (clearBtn) clearBtn.addEventListener("click", async () => {
       const store = activeStore();
       const message = store
-        ? `Delete all "${store}" sessions permanently?\n\n` +
-          "Sessions from every other store are NOT affected. This cannot be undone."
-        : "Delete ALL session data, across every store, permanently?\n\n" +
-          "This cannot be undone.";
+        ? `למחוק לצמיתות את כל המדידות של ${store}?\n\nמדידות של חנויות אחרות לא יימחקו. אי אפשר לבטל את הפעולה.`
+        : "למחוק לצמיתות את כל המדידות, מכל החנויות?\n\nאי אפשר לבטל את הפעולה.";
       if (!confirm(message)) return;
       clearBtn.disabled = true;
       try {
@@ -1176,7 +1267,7 @@
         await loadSessions();
       } catch (err) {
         const errEl = $("dashError");
-        if (errEl) { errEl.textContent = "Clear failed: " + (err.message || err); errEl.hidden = false; }
+        if (errEl) { errEl.textContent = "המחיקה נכשלה: " + (err.message || err); errEl.hidden = false; }
       } finally {
         clearBtn.disabled = false;
       }
@@ -1187,7 +1278,7 @@
     async function fetchAllSessions() {
       const url = withStore("/api/sessions?_=" + Date.now());
       const res = await authedFetch(url, { cache: "no-store" });
-      if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); throw new Error("Unauthorized"); }
+      if (res.status === 401) { await signedOut(); throw new Error("Unauthorized"); }
       const rawText = await res.text();
       let data;
       try { data = JSON.parse(rawText); } catch { data = null; }
@@ -1201,7 +1292,7 @@
     async function fetchAllUsers() {
       const url = withStore("/api/admin/users?_=" + Date.now());
       const res = await authedFetch(url, { cache: "no-store" });
-      if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); throw new Error("Unauthorized"); }
+      if (res.status === 401) { await signedOut(); throw new Error("Unauthorized"); }
       const data = await res.json().catch(() => null);
       if (!res.ok || !data || data.ok === false) {
         throw new Error((data && (data.message || data.error)) || ("Server error " + res.status));
@@ -1214,36 +1305,80 @@
     }
 
     /* ── Data load + render ─────────────────────────────────────────────── */
-    async function loadSessions() {
-      const errEl = $("dashError");
-      if (errEl) errEl.hidden = true;
-
-      try {
-        const sessions = await fetchAllSessions();
-        renderStats(sessions);
-        renderUsageStats(sessions);
-        renderRows(sessions);
-        loadUsers();
-        loadDistributions();
-        loadSizeHesitation();
-        loadCartEvents();
-      } catch (err) {
-        console.error("[admin] loadSessions failed:", err);
-        const errEl = $("dashError");
-        if (errEl) {
-          errEl.textContent = "Could not load data: " + (err.message || err);
-          errEl.hidden = false;
-        }
-      }
+    /* One entry per block of the overview: what it keeps, how it draws, and its loading state.
+       `nums` and `lists`/`rows` name the elements a first visit fills with skeletons. */
+    const PANELS = {
+      sessions: { draw: (v) => { renderStats(v); renderUsageStats(v); renderRows(v); }, nums: ["statTotal", "statVisitors", "statGarments"], lists: ["garmentsList", "sizesList"], rows: { sessionRows: [6, 6] } },
+      users:    { draw: renderUsers, nums: [], lists: [], rows: { usersRows: [4, 5] } },
+      hes:      { draw: renderSizeHesitation, nums: ["hesTotal", "hesAvgSizes", "hesCart", "hesRec"], lists: ["hesRanges"], rows: { hesRows: [5, 3] } },
+      cart:     { draw: renderCartEvents, nums: ["cartAdds", "cartShoppers", "cartOpens"], lists: ["cartProducts"], rows: { cartRows: [3, 3] } },
+    };
+    function setLoading(name, on) {
+      const p = PANELS[name], put = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
+      p.nums.forEach((id) => put(id, on ? skeleton.num : "–"));
+      p.lists.forEach((id) => put(id, on ? skeleton.blocks(3) : ""));
+      Object.entries(p.rows).forEach(([id, [cols, n]]) => put(id, on ? skeleton.rows(cols, n) : ""));
+      document.querySelectorAll(`[data-panel="${name}"] .empty`).forEach((el) => { el.hidden = true; });
+      delete painted[name];
     }
 
-    function renderStats(sessions) {
-      const visitors = new Set(sessions.map((s) => s.session_id).filter(Boolean));
-      const garments = new Set(sessions.map((s) => s.garment_name || s.garment_id).filter(Boolean));
-      const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-      set("statTotal",    sessions.length);
-      set("statVisitors", visitors.size);
-      set("statGarments", garments.size);
+    /* The last answers for the store on screen, or skeletons where there are none. */
+    let paintedStore = "";
+    function paintCached() {
+      paintedStore = selectedStore;
+      Object.keys(PANELS).forEach((name) => {
+        const v = cacheGet(storeKey(name));
+        if (v) paint(name, v, PANELS[name].draw); else setLoading(name, true);
+      });
+      lastDist = cacheGet(storeKey("dist")); lastHes = cacheGet(storeKey("hes"));
+      if (currentView === "analytics") renderAnalytics();
+    }
+
+    /* read() -> the value to keep, or null when the server had no usable answer. */
+    async function refreshPanel(name, read) {
+      const store = selectedStore, key = storeKey(name);
+      let v = null, failure = null;
+      try { v = await read(); } catch (err) { failure = err; console.error(`[admin] ${name} failed:`, err); }
+      if (store !== selectedStore || shownFor !== email) return null;     // the filter moved on, or logged out
+      const p = PANELS[name];
+      if (v) { cachePut(key, v); if (p) paint(name, v, p.draw); }
+      else if (p && !painted[name]) setLoading(name, false);
+      if (failure) throw failure;
+      return v;
+    }
+
+    async function loadSessions() {
+      $("dashError").hidden = true;
+      await Promise.all([
+        refreshPanel("sessions", async () => sessionsSummary(await fetchAllSessions())).catch((err) => {
+          const errEl = $("dashError");
+          if (errEl) { errEl.textContent = "טעינת הנתונים נכשלה: " + (err.message || err); errEl.hidden = false; }
+        }),
+        refreshPanel("users", async () => usersBySessionCount(await fetchAllUsers()).slice(0, 5)
+          .map(({ name, email, session_count, created_at }) => ({ name, email, session_count, created_at }))).catch(() => {}),
+        loadDistributions(),
+        loadSizeHesitation(),
+        loadCartEvents(),
+      ]);
+    }
+
+    /* Everything the overview shows of the sessions; the full list is fetched on demand. */
+    function sessionsSummary(sessions) {
+      return {
+        total: sessions.length,
+        visitors: new Set(sessions.map((s) => s.session_id).filter(Boolean)).size,
+        garments: new Set(sessions.map((s) => s.garment_name || s.garment_id).filter(Boolean)).size,
+        topGarments: computeGarmentStats(sessions).slice(0, 5), topSizes: computeSizeStats(sessions).slice(0, 5),
+        recent: sessions.slice(0, 10).map(({ session_id, size, height, weight, garment_name, garment_id, created_at }) =>
+          ({ session_id, size, height, weight, garment_name, garment_id, created_at })),
+      };
+    }
+
+    function renderStats(v) {
+      const set = (id, n) => { const el = $(id); if (el) el.textContent = n; };
+      set("statTotal", v.total);
+      set("statVisitors", v.visitors);
+      set("statGarments", v.garments);
     }
 
     function val(v, unit) {
@@ -1268,7 +1403,7 @@
       if (!ts) return "";
       const d = new Date(ts);
       if (isNaN(d)) return esc(ts);
-      return d.toLocaleString(undefined, {
+      return d.toLocaleString("he-IL", {
         year: "numeric", month: "short", day: "2-digit",
         hour: "2-digit", minute: "2-digit",
       });
@@ -1281,33 +1416,26 @@
 
     function sessionRowHTML(s) {
       return `<tr>` +
-        `<td data-label="Anonymized ID"><span class="cell-id" title="${esc(s.session_id)}">${esc(shortId(s.session_id))}</span></td>` +
-        `<td data-label="Recommended Size">${sizeBadge(s)}</td>` +
-        `<td data-label="Height">${val(s.height, "cm")}</td>` +
-        `<td data-label="Weight">${val(s.weight, "kg")}</td>` +
-        `<td data-label="Garment">${garmentCell(s)}</td>` +
-        `<td data-label="Timestamp" class="cell-time">${esc(timeCell(s.created_at))}</td>` +
+        `<td data-label="מזהה מבקר"><span class="cell-id" title="${esc(s.session_id)}">${esc(shortId(s.session_id))}</span></td>` +
+        `<td data-label="מידה מומלצת">${sizeBadge(s)}</td>` +
+        `<td data-label="גובה">${val(s.height, " ס\"מ")}</td>` +
+        `<td data-label="משקל">${val(s.weight, " ק\"ג")}</td>` +
+        `<td data-label="בגד">${garmentCell(s)}</td>` +
+        `<td data-label="תאריך ושעה" class="cell-time">${esc(timeCell(s.created_at))}</td>` +
         `</tr>`;
     }
 
-    /* sessions arrive newest-first from the API - "latest 10" is simply the head. */
-    function renderRows(sessions) {
-      const tbody   = $("sessionRows");
-      const emptyEl = $("emptyState");
-      if (!tbody) return;
-      tbody.innerHTML = "";
-
-      if (!sessions.length) { if (emptyEl) emptyEl.hidden = false; return; }
-      if (emptyEl) emptyEl.hidden = true;
-
-      tbody.innerHTML = sessions.slice(0, 10).map(sessionRowHTML).join("");
+    /* newest first, the latest 10 */
+    function renderRows({ recent }) {
+      $("emptyState").hidden = recent.length > 0;
+      $("sessionRows").innerHTML = recent.map(sessionRowHTML).join("");
     }
 
     const SESSIONS_TABLE_HEAD =
       `<tr><th>מזהה מבקר</th><th>מידה מומלצת</th><th>גובה</th><th>משקל</th><th>בגד</th><th>תאריך ושעה</th></tr>`;
 
     function sessionsTableHTML(sessions) {
-      if (!sessions.length) return `<p class="empty">No sessions logged yet.</p>`;
+      if (!sessions.length) return `<p class="empty">עדיין אין מדידות.</p>`;
       const rows = sessions.map(sessionRowHTML).join("");
       return `<div class="table-scroll"><table class="data-table"><thead>${SESSIONS_TABLE_HEAD}</thead><tbody>${rows}</tbody></table></div>`;
     }
@@ -1350,7 +1478,7 @@
     function computeGarmentStats(sessions) {
       const byGarment = new Map();
       for (const s of sessions) {
-        const name = String(s.garment_name || "Unspecified garment").trim();
+        const name = String(s.garment_name || "פריט לא מזוהה").trim();
         const type = String(s.garment_type || "").trim();
         const key  = type ? `${name}|${type}` : name;
         if (!byGarment.has(key)) byGarment.set(key, { label: name, sub: type, count: 0 });
@@ -1371,43 +1499,32 @@
         .map(([label, count]) => ({ label, sub: "", count }));
     }
 
-    function renderUsageStats(sessions) {
-      renderRankList("garmentsList", "garmentsEmpty", computeGarmentStats(sessions).slice(0, 5), "worn");
-      renderRankList("sizesList", "sizesEmpty", computeSizeStats(sessions).slice(0, 5), "requests");
+    function renderUsageStats(v) {
+      renderRankList("garmentsList", "garmentsEmpty", v.topGarments, "מדידות");
+      renderRankList("sizesList", "sizesEmpty", v.topSizes, "בקשות");
     }
 
     function userRowHTML(u) {
       return `<tr>` +
-        `<td>${esc(u.name || "")}</td>` +
-        `<td>${esc(u.email || "")}</td>` +
-        `<td><span class="size-badge">${esc(String(u.session_count ?? 0))}</span></td>` +
-        `<td class="cell-time">${esc(timeCell(u.created_at))}</td>` +
+        `<td data-label="שם">${esc(u.name || "")}</td>` +
+        `<td data-label="אימייל"><bdi>${esc(u.email || "")}</bdi></td>` +
+        `<td data-label="מדידות"><span class="size-badge">${esc(String(u.session_count ?? 0))}</span></td>` +
+        `<td data-label="הצטרפות" class="cell-time">${esc(timeCell(u.created_at))}</td>` +
         `</tr>`;
     }
 
     const USERS_TABLE_HEAD = `<tr><th>שם</th><th>אימייל</th><th>מדידות</th><th>הצטרפות</th></tr>`;
 
     function usersTableHTML(users) {
-      if (!users.length) return `<p class="empty">No users registered yet.</p>`;
+      if (!users.length) return `<p class="empty">עדיין אין משתמשים רשומים.</p>`;
       const rows = users.map(userRowHTML).join("");
       return `<div class="table-scroll"><table class="data-table"><thead>${USERS_TABLE_HEAD}</thead><tbody>${rows}</tbody></table></div>`;
     }
 
     /* top 5 users, ranked by session_count descending */
-    async function loadUsers() {
-      const tbody = $("usersRows");
-      if (!tbody) return;
-
-      try {
-        const users = usersBySessionCount(await fetchAllUsers());
-        const emptyEl = $("usersEmpty");
-        tbody.innerHTML = "";
-        if (!users.length) { if (emptyEl) emptyEl.hidden = false; return; }
-        if (emptyEl) emptyEl.hidden = true;
-        tbody.innerHTML = users.slice(0, 5).map(userRowHTML).join("");
-      } catch (err) {
-        console.error("[admin] loadUsers failed:", err);
-      }
+    function renderUsers(users) {
+      $("usersEmpty").hidden = users.length > 0;
+      $("usersRows").innerHTML = users.map(userRowHTML).join("");
     }
 
     /* ── Rooms (sidebar) ─────────────────────────────────────────────────────
@@ -1417,16 +1534,48 @@
     const VIEWS = {
       overview:  { el: "viewOverview",  title: "סקירה" },
       analytics: { el: "viewAnalytics", title: "גרפים ואנליטיקה" },
-      brands:    { el: "viewBrands",    title: "מותגים ומפתחות" },
+      brands:    { el: "viewBrands",    title: "מותגים ומפתחות", super: true },
+      outreach:  { el: "viewOutreach",  title: "אאוטריץ׳", super: true },
+      meetings:  { el: "viewMeetings",  title: "פגישות", super: true },
     };
 
+    /* The two rooms of their own files (admin-outreach.js, admin-meetings.js). */
+    async function adminApi(path, body) {
+      const res = await authedFetch("/api/admin" + path, body === undefined
+        ? { cache: "no-store" }
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 401) await signedOut();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) throw Object.assign(new Error((data && data.message) || "הפעולה נכשלה. אפשר לנסות שוב."), { data });
+      return data;
+    }
+    const roomContext = {
+      api: adminApi, esc, skeleton,
+      get: (name) => cacheGet(cacheKey(name)), put: (name, v) => cachePut(cacheKey(name), v),
+      isOpen: (name) => shownFor === email && currentView === name,
+    };
+    const rooms = {
+      outreach: window.PearOutreach?.($("viewOutreach"), roomContext),
+      meetings: window.PearMeetings?.($("viewMeetings"), roomContext),
+    };
+
+    let distFailed = false;
     function renderAnalytics() {
-      if (!window.PearCharts) return;
-      window.PearCharts.render($("analyticsRoot"), { dist: lastDist, hes: lastHes });
+      const root = $("analyticsRoot");
+      if (!window.PearCharts || !root) return;
+      if (!lastDist) {
+        delete painted.analytics;
+        root.innerHTML = distFailed ? `<p class="error" role="alert">טעינת הנתונים נכשלה. אפשר ללחוץ על רענון.</p>`
+          : `<div class="ch-kpis">${skeleton.blocks(5, "sk-tile")}</div><div class="ch-grid">${skeleton.blocks(4, "sk-chart")}</div>`;
+        return;
+      }
+      root.classList.toggle("is-still", !!painted.analytics);        // the bars grow once, not on every update
+      paint("analytics", { dist: lastDist, hes: lastHes }, (v) => window.PearCharts.render(root, v));
     }
 
     function showView(name) {
-      if (!VIEWS[name] || (name === "brands" && !isSuperAdmin)) name = "overview";
+      if (!VIEWS[name] || (VIEWS[name].super && !isSuperAdmin)) name = "overview";
+      const same = currentView === name;
       currentView = name;
       Object.entries(VIEWS).forEach(([k, v]) => { const el = $(v.el); if (el) el.hidden = k !== name; });
       document.querySelectorAll(".sidebar .nav-item").forEach((b) => {
@@ -1438,12 +1587,13 @@
       try { history.replaceState(null, "", name === "overview" ? location.pathname + location.search : "#" + name); } catch {}
       if (name === "analytics") renderAnalytics();
       if (name === "brands") loadBrands();
-      window.scrollTo({ top: 0 });
+      rooms[name]?.show();
+      if (!same) window.scrollTo({ top: 0 });
     }
 
     document.querySelectorAll(".sidebar .nav-item").forEach((b) =>
       b.addEventListener("click", () => showView(b.dataset.view)));
-    window.addEventListener("hashchange", () => showView(location.hash.replace("#", "")));
+    window.addEventListener("hashchange", () => { if (shownFor === email) showView(location.hash.replace("#", "")); });
 
     /* ── Brands: keys, domains, limits, usage (lib/brands.js on the server) ── */
     const EMBED_SRC = "https://app.pear-ai.io/widget/pear-widget.js";
@@ -1453,13 +1603,14 @@
       ["garment_fit", "גזרת בגד"], ["classify_garment", "סיווג לפי שם"],
     ];
     let brands = [];
+    const brandStats = cacheGet(cacheKey("brand-stats")) || {};       // id -> the last stats answer
 
     /* The parsed answer, or an Error carrying the server's own sentence. */
     async function brandsApi(path, body) {
       const res = await authedFetch("/api/admin/brands" + path, body === undefined
         ? { cache: "no-store" }
         : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); }
+      if (res.status === 401) { await signedOut(); }
       const data = await res.json().catch(() => null);
       if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || "הפעולה נכשלה. אפשר לנסות שוב.");
       return data;
@@ -1518,7 +1669,7 @@
         </div>
         ${domains.length ? "" : `<p class="brand-warn">אין דומיינים מורשים, ולכן המפתח לא יעבוד באף אתר.</p>`}
         ${shared.length ? `<p class="brand-warn">הדומיין <bdi>${esc(shared.join(", "))}</bdi> רשום גם אצל מותג אחר. שם יעבוד רק קוד הטמעה עם מפתח.</p>` : ""}
-        <div class="brand-stats"><p class="brand-muted">טוען נתונים…</p></div>
+        <div class="brand-stats">${brandStats[b.id] ? brandStatsHTML(brandStats[b.id]) : `<div class="brand-kpis">${skeleton.blocks(6, "sk-kpi")}</div>${skeleton.blocks(1, "sk-spark")}`}</div>
         <div class="brand-embed">
           <div class="brand-embed__bar"><span>קוד הטמעה לאתר</span><button type="button" data-act="copy-embed">העתקה</button></div>
           <code dir="ltr">${esc(embedOf(b))}</code>
@@ -1562,8 +1713,14 @@
     /* Each card shows its store's numbers as soon as it is on screen. */
     async function fillBrandStats(card) {
       const box = card.querySelector(".brand-stats");
-      try { box.innerHTML = brandStatsHTML(await brandsApi(`/${card.dataset.id}/stats?_=` + Date.now())); }
-      catch (err) { box.innerHTML = `<p class="brand-muted">${esc(err.message)}</p>`; }
+      const id = card.dataset.id;
+      try {
+        const data = await brandsApi(`/${id}/stats?_=` + Date.now());
+        if (JSON.stringify(data) === JSON.stringify(brandStats[id])) return;
+        brandStats[id] = data;
+        cachePut(cacheKey("brand-stats"), brandStats);
+        box.innerHTML = brandStatsHTML(data);
+      } catch (err) { if (!brandStats[id]) box.innerHTML = `<p class="brand-muted">${esc(err.message)}</p>`; }
     }
 
     function usageTableHTML(days) {
@@ -1578,19 +1735,42 @@
         </tbody></table></div>`;
     }
 
+    /* Draws the list card by card: one that did not change, or is open for editing, is left alone. */
+    const drawn = {};
+    function drawBrands(list) {
+      brands = list;
+      const root = $("brandsRoot"), state = $("brandsState");
+      state.textContent = "אין עדיין מותגים.";
+      state.hidden = list.length > 0;
+      root.querySelectorAll(":scope > .sk").forEach((el) => el.remove());
+      root.querySelectorAll(".brand-card").forEach((c) => { if (!list.some((b) => b.id === c.dataset.id)) { delete drawn[c.dataset.id]; c.remove(); } });
+      list.forEach((b, i) => {
+        let card = [...root.children].find((c) => c.dataset.id === b.id);
+        const sig = JSON.stringify([b, sharedDomains(b)]);
+        if (!card) {
+          card = document.createElement("section");
+          card.className = "card brand-card"; card.dataset.id = b.id;
+          root.insertBefore(card, root.children[i] || null);
+        } else if (drawn[b.id] === sig || card.querySelector(".brand-settings[open], .brand-usage:not([hidden])")) return;
+        drawn[b.id] = sig;
+        card.innerHTML = brandCardHTML(b);
+      });
+      $("brandSummary").hidden = list.length === 0;
+      paint("brandSummary", brandSummaryHTML(), (html) => { $("brandSummary").innerHTML = html; });
+    }
+
     async function loadBrands() {
-      const state = $("brandsState");
+      const kept = !brands.length && cacheGet(cacheKey("brands"));
+      if (kept) drawBrands(kept);
       try {
-        brands = (await brandsApi("?_=" + Date.now())).brands;
-        state.textContent = "אין עדיין מותגים.";
-        state.hidden = brands.length > 0;
-        $("brandsRoot").innerHTML = brands.map((b) =>
-          `<section class="card brand-card" data-id="${esc(b.id)}">${brandCardHTML(b)}</section>`).join("");
-        $("brandSummary").hidden = brands.length === 0;
-        $("brandSummary").innerHTML = brandSummaryHTML();
+        const { brands: list } = await brandsApi("?_=" + Date.now());
+        cachePut(cacheKey("brands"), list);
+        drawBrands(list);
         document.querySelectorAll("#brandsRoot .brand-card").forEach(fillBrandStats);
       } catch (err) {
-        $("brandsRoot").innerHTML = "";
+        const state = $("brandsState");
+        if (!state) return;
+        if (!brands.length) $("brandsRoot").innerHTML = "";
         state.textContent = err.message; state.hidden = false;
       }
     }
@@ -1599,10 +1779,12 @@
     function putBrand(card, brand, note) {
       const i = brands.findIndex((b) => b.id === brand.id);
       brands[i] = { ...brands[i], ...brand };
+      delete drawn[brand.id];
+      cachePut(cacheKey("brands"), brands);
       const open = !!card.querySelector(".brand-settings")?.open;
       card.innerHTML = brandCardHTML(brands[i]);
       card.querySelector(".brand-settings").open = open;
-      $("brandSummary").innerHTML = brandSummaryHTML();
+      paint("brandSummary", brandSummaryHTML(), (html) => { $("brandSummary").innerHTML = html; });
       fillBrandStats(card);
       card.querySelector(".brand-msg").textContent = note;
     }
@@ -1705,8 +1887,9 @@
         if (act === "delete") {
           await brandsApi(`/${id}/delete`, { confirm: typed });
           brands = brands.filter((x) => x.id !== b.id);
+          cachePut(cacheKey("brands"), brands);
           card.remove();
-          $("brandSummary").innerHTML = brandSummaryHTML();
+          paint("brandSummary", brandSummaryHTML(), (html) => { $("brandSummary").innerHTML = html; });
           return;
         }
         if (act === "rotate") return putBrand(card, (await brandsApi(`/${id}/rotate-key`, {})).brand, "המפתח הוחלף. יש לעדכן את קוד ההטמעה באתר.");
@@ -1733,35 +1916,27 @@
 
     /* GET /api/admin/stats/distributions - everything the chart room draws
        (lib/distributions.js builds the bins, daily series, top garments, dots). */
+    /* A parsed answer, or null. */
+    async function getJson(url) {
+      const res = await authedFetch(withStore(url + "_=" + Date.now()), { cache: "no-store" });
+      if (res.status === 401) { await signedOut(); return null; }
+      const data = await res.json().catch(() => null);
+      return res.ok && data && data.ok !== false ? data : null;
+    }
+
     async function loadDistributions() {
-      try {
-        const url = withStore("/api/admin/stats/distributions?_=" + Date.now());
-        const res = await authedFetch(url, { cache: "no-store" });
-        if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); return; }
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || data.ok === false) return;
-        lastDist = data;
-        if (currentView === "analytics") renderAnalytics();
-      } catch (err) {
-        console.error("[admin] loadDistributions failed:", err);
-      }
+      const v = await refreshPanel("dist", () => getJson("/api/admin/stats/distributions?")).catch(() => null);
+      if (v) lastDist = v;
+      distFailed = !v;
+      if (currentView === "analytics") renderAnalytics();
     }
 
     /* size hesitation - GET /api/admin/size-hesitation (lib/size-hesitation.js
        explains what counts as a hesitation and as the final size) */
     async function loadSizeHesitation() {
-      try {
-        const url = withStore("/api/admin/size-hesitation?_=" + Date.now());
-        const res = await authedFetch(url, { cache: "no-store" });
-        if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); return; }
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || data.ok === false) return;
-        lastHes = data;
-        renderSizeHesitation(data);
-        if (currentView === "analytics") renderAnalytics();
-      } catch (err) {
-        console.error("[admin] loadSizeHesitation failed:", err);
-      }
+      const v = await refreshPanel("hes", () => getJson("/api/admin/size-hesitation?")).catch(() => null);
+      if (v) lastHes = v;
+      if (currentView === "analytics") renderAnalytics();
     }
 
     function renderSizeHesitation(d) {
@@ -1790,12 +1965,12 @@
       if (tbody) {
         tbody.innerHTML = (d.recent || []).slice(0, 10).map((h) =>
           `<tr>` +
-          `<td><span class="garment-name">${esc(h.garment)}</span></td>` +
-          `<td>${h.recommended ? `<span class="size-badge">${esc(h.recommended)}</span>` : ""}</td>` +
-          `<td>${(h.sizes || []).map((s) => `<span class="size-badge">${esc(s)}</span>`).join(" ")}</td>` +
-          `<td>${h.final ? `<span class="size-badge">${esc(h.final)}</span> ` : ""}` +
+          `<td data-label="פריט"><span class="garment-name">${esc(h.garment)}</span></td>` +
+          `<td data-label="מידה מומלצת">${h.recommended ? `<span class="size-badge">${esc(h.recommended)}</span>` : ""}</td>` +
+          `<td data-label="מידות שנבדקו">${(h.sizes || []).map((s) => `<span class="size-badge">${esc(s)}</span>`).join(" ")}</td>` +
+          `<td data-label="נבחרה בסוף">${h.final ? `<span class="size-badge">${esc(h.final)}</span> ` : ""}` +
             `<span class="rank-item__sub">${h.finalSource === "cart" ? "נוספה לסל" : "המידה האחרונה, בלי הוספה לסל"}</span></td>` +
-          `<td class="cell-time">${esc(timeCell(h.at))}</td>` +
+          `<td data-label="תאריך ושעה" class="cell-time">${esc(timeCell(h.at))}</td>` +
           `</tr>`
         ).join("");
       }
@@ -1808,24 +1983,18 @@
     const CART_REFRESH_MS = 15000;
     let cartTimer = null;
     async function loadCartEvents() {
-      try {
-        const url = withStore("/api/admin/room-events?type=cart_add,cart_open&_=" + Date.now());
-        const res = await authedFetch(url, { cache: "no-store" });
-        if (res.status === 401) { await adminSupabase.auth.signOut(); showLogin(); return; }
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || data.ok === false) return;
-        renderCartEvents(data);
-      } catch (err) {
-        console.error("[admin] loadCartEvents failed:", err);
-      } finally {
-        if (!cartTimer && $("cartAdds")) {
-          // Stops itself once the dashboard is off screen (logout, 401), so a later
-          // login never runs two pollers side by side.
-          cartTimer = setInterval(() => {
-            if (!$("cartAdds")) { clearInterval(cartTimer); cartTimer = null; return; }
-            if (document.visibilityState === "visible") loadCartEvents();
-          }, CART_REFRESH_MS);
-        }
+      const v = await refreshPanel("cart", async () => {
+        const data = await getJson("/api/admin/room-events?type=cart_add,cart_open&");
+        return data && { missingTable: !!data.missingTable, ...summarizeCartEvents(Array.isArray(data.events) ? data.events : []) };
+      }).catch(() => null);
+      if (v && $("cartUpdated")) $("cartUpdated").textContent = "עודכן ב-" + new Date().toLocaleTimeString("he-IL");
+      if (!cartTimer && $("cartAdds")) {
+        // Stops itself once the dashboard is off screen (logout, 401), so a later
+        // login never runs two pollers side by side.
+        cartTimer = setInterval(() => {
+          if (shownFor !== email || !$("cartAdds")) { clearInterval(cartTimer); cartTimer = null; return; }
+          if (document.visibilityState === "visible") loadCartEvents();
+        }, CART_REFRESH_MS);
       }
     }
 
@@ -1852,34 +2021,32 @@
         adds: adds.length,
         shoppers: new Set(adds.map((e) => e.session_id).filter(Boolean)).size,
         opens: opens.length,
-        products,
-        recent: adds.slice(0, 10),
+        products: products.slice(0, 5),
+        recent: adds.slice(0, 10).map(({ garment_name, garment_id, size, created_at }) => ({ garment_name, garment_id, size, created_at })),
       };
     }
 
-    function renderCartEvents(d) {
+    function renderCartEvents(sum) {
       const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-      const sum = summarizeCartEvents(Array.isArray(d.events) ? d.events : []);
       set("cartAdds", sum.adds);
       set("cartShoppers", sum.shoppers);
       set("cartOpens", sum.opens);
-      set("cartUpdated", "עודכן ב-" + new Date().toLocaleTimeString("he-IL"));
 
       const pending = $("cartPending");
       const empty = $("cartEmpty");
-      if (pending) pending.hidden = !d.missingTable;
-      if (empty) empty.hidden = !!d.missingTable || sum.adds > 0;
+      if (pending) pending.hidden = !sum.missingTable;
+      if (empty) empty.hidden = sum.missingTable || sum.adds > 0;
 
       const grid = $("cartProducts");
-      if (grid) grid.innerHTML = rankListHTML(sum.products.slice(0, 5), "הוספות");
+      if (grid) grid.innerHTML = rankListHTML(sum.products, "הוספות");
 
       const tbody = $("cartRows");
       if (tbody) {
         tbody.innerHTML = sum.recent.map((e) =>
           `<tr>` +
-          `<td><span class="garment-name">${esc(e.garment_name || e.garment_id || "")}</span></td>` +
-          `<td>${e.size ? `<span class="size-badge">${esc(e.size)}</span>` : ""}</td>` +
-          `<td class="cell-time">${esc(timeCell(e.created_at))}</td>` +
+          `<td data-label="פריט"><span class="garment-name">${esc(e.garment_name || e.garment_id || "")}</span></td>` +
+          `<td data-label="מידה">${e.size ? `<span class="size-badge">${esc(e.size)}</span>` : ""}</td>` +
+          `<td data-label="תאריך ושעה" class="cell-time">${esc(timeCell(e.created_at))}</td>` +
           `</tr>`
         ).join("");
       }
@@ -1888,11 +2055,11 @@
     /* ── "הצג הכל" handlers - each fetches fresh data and opens the full-page
        overlay with every item for that section (no limit). ─────────────── */
     function fullPageErrorHTML(err) {
-      return `<p class="error" role="alert">${esc("Could not load data: " + (err.message || err))}</p>`;
+      return `<p class="error" role="alert">${esc("טעינת הנתונים נכשלה: " + (err.message || err))}</p>`;
     }
 
     async function showAllUsers() {
-      showFullPage("כל המשתמשים", `<p class="empty">טוען…</p>`);
+      showFullPage("כל המשתמשים", `${skeleton.blocks(6)}`);
       try {
         const users = usersBySessionCount(await fetchAllUsers());
         $("fullPageContent").innerHTML = usersTableHTML(users);
@@ -1902,7 +2069,7 @@
     }
 
     async function showAllSessions() {
-      showFullPage("כל הסשנים", `<p class="empty">טוען…</p>`);
+      showFullPage("כל הסשנים", `${skeleton.blocks(6)}`);
       try {
         const sessions = await fetchAllSessions();
         $("fullPageContent").innerHTML = sessionsTableHTML(sessions);
@@ -1912,24 +2079,24 @@
     }
 
     async function showAllGarments() {
-      showFullPage("כל הפריטים הנלבשים", `<p class="empty">טוען…</p>`);
+      showFullPage("כל הפריטים הנלבשים", `${skeleton.blocks(6)}`);
       try {
         const items = computeGarmentStats(await fetchAllSessions());
         $("fullPageContent").innerHTML = items.length
-          ? `<div class="rank-list">${rankListHTML(items, "worn")}</div>`
-          : `<p class="empty">No garment data yet.</p>`;
+          ? `<div class="rank-list">${rankListHTML(items, "מדידות")}</div>`
+          : `<p class="empty">עדיין אין נתוני בגדים.</p>`;
       } catch (err) {
         $("fullPageContent").innerHTML = fullPageErrorHTML(err);
       }
     }
 
     async function showAllSizes() {
-      showFullPage("כל המידות המבוקשות", `<p class="empty">טוען…</p>`);
+      showFullPage("כל המידות המבוקשות", `${skeleton.blocks(6)}`);
       try {
         const items = computeSizeStats(await fetchAllSessions());
         $("fullPageContent").innerHTML = items.length
-          ? `<div class="rank-list">${rankListHTML(items, "requests")}</div>`
-          : `<p class="empty">No size data yet.</p>`;
+          ? `<div class="rank-list">${rankListHTML(items, "בקשות")}</div>`
+          : `<p class="empty">עדיין אין נתוני מידות.</p>`;
       } catch (err) {
         $("fullPageContent").innerHTML = fullPageErrorHTML(err);
       }
@@ -1947,8 +2114,15 @@
     // Resolve the role and the remembered filter BEFORE the first load, so the
     // dashboard paints once with the right data instead of rendering every store
     // and then visibly re-rendering filtered.
-    initStoreFilter().finally(loadSessions);
-    showView(location.hash.replace("#", ""));
+    const lastRole = cacheGet(cacheKey("role")), lastStores = cacheGet(cacheKey("stores"));
+    if (lastRole) applyRole(lastRole);
+    if (lastRole?.super && lastStores) applyStores(lastStores);
+    paintCached();
+    if (!VIEWS[currentView].super) showView(openedOn);
+    initStoreFilter().finally(() => {
+      if (selectedStore !== paintedStore) paintCached();
+      loadSessions();
+    });
   }
 
   /* ── Entry point: check existing session, show login or dashboard ────────── */
@@ -1964,7 +2138,7 @@
       //    dashboard to an account that is about to be rejected.
       // This listener still matters for session restore on a fresh page load.
       if (event === "SIGNED_IN" && session && !recoveryInProgress && !signInProbeInProgress) {
-        showDashboard(session.access_token);
+        showDashboard(session.access_token, session.user?.email || "");
       }
     });
 
@@ -1975,7 +2149,7 @@
     // replace the reset view with the dashboard.
     if (recoveryInProgress) return;
     if (session) {
-      showDashboard(session.access_token);
+      showDashboard(session.access_token, session.user?.email || "");
     } else {
       showLogin();
     }
