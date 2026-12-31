@@ -27,6 +27,15 @@ import { fileURLToPath } from "node:url";
 import { createDecartClient } from "@decartai/sdk";
 import { logTryOn } from "./lib/sheets.js";
 import { createBrandHandlers } from "./lib/brands.js";
+import { createOutreachHandlers } from "./lib/outreach.js";
+import { createGoogle } from "./lib/google.js";
+import { createMeetingHandlers } from "./lib/meetings.js";
+import { createProfileHandlers } from "./lib/profile.js";
+import { createPush } from "./lib/push.js";
+import { createTaskHandlers } from "./lib/tasks.js";
+import { createSecondFactor } from "./lib/second-factor.js";
+import { createPeople, mayOpen } from "./lib/people.js";
+import { allRows } from "./lib/admin-handler.js";
 import { authSupabase, appSupabase } from "./lib/supabase.js";
 import { parsePairs, resolveScope, deriveStoreName, effectiveStore } from "./lib/store-scope.js";
 import { summarizeSizeHesitation } from "./lib/size-hesitation.js";
@@ -180,6 +189,8 @@ const proxyLimiter    = rateLimit({ windowMs: 60_000, max: 120 });  // image pro
 const authLimiter     = rateLimit({ windowMs: 60_000, max: 10 });   // admin login - brake password guessing
 const resetLimiter    = rateLimit({ windowMs: 15 * 60_000, max: 5 }); // password reset - per IP, tighter than login
 const classifyLimiter = rateLimit({ windowMs: 60_000, max: 20 });   // garment front/back classification - calls Gemini
+const ingestLimiter   = rateLimit({ windowMs: 60_000, max: 120 });  // outreach agents, and a brake on guessing their secret
+const inviteLimiter   = rateLimit({ windowMs: 60_000, max: 20 });   // invite text and meeting preparation - call a paid model
 const storeCatalogLimiter = rateLimit({ windowMs: 60_000, max: 30 }); // "Complete the Look" store-scoped catalog reads
 
 /* ── CORS enforcement ────────────────────────────────────────────────────────
@@ -249,7 +260,8 @@ app.use("/api", (req, res, next) => {
     );
     return res.status(403).json({ error: "forbidden", message: "Origin not allowed." });
   }
-  console.log(`[api] ${req.method} ${req.originalUrl}`);
+  // The path alone: Google's callback carries a one-time login code in its query.
+  console.log(`[api] ${req.method} ${req.originalUrl.split("?")[0]}`);
   next();
 });
 
@@ -604,17 +616,50 @@ function describeJwt(token) {
   }
 })();
 
+/* Sign-in mail. pear-ai.io is the domain verified for sending; the shared address behind it
+   reaches only the Resend account's own owner. */
+async function sendSecurityMail(to, subject, lines) {
+  if (!process.env.RESEND_API_KEY) throw new Error("RESEND_API_KEY not configured");
+  const e = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const html = `<div dir="rtl" style="font-family:sans-serif;max-width:440px;margin:0 auto;padding:32px;color:#111;line-height:1.6"><h2 style="margin:0 0 12px">PEAR Admin</h2>${lines.map((l) => l.code
+    ? `<div dir="ltr" style="background:#f4f4f1;border-radius:12px;padding:22px;text-align:center;font-size:30px;font-weight:700;letter-spacing:6px">${e(l.code)}</div>`
+    : `<p style="margin:14px 0">${e(l)}</p>`).join("")}</div>`;
+  let status = 0;
+  for (const from of [process.env.RESEND_FROM || "PEAR Admin <admin@pear-ai.io>", "PEAR Admin <onboarding@resend.dev>"]) {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST", signal: AbortSignal.timeout(10_000),
+      headers: { "Authorization": `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, subject, html }),
+    });
+    if (r.ok) return;
+    status = r.status;
+    if (status !== 403) break;                       // 403: this key may not send from that domain
+  }
+  throw new Error(`resend_${status}`);
+}
+/* Everyone who may enter besides ADMIN_EMAILS (lib/people.js), and the mail when they do. */
+const people = createPeople({ getClient: () => appSupabase, owners: ADMIN_EMAILS, sendMail: sendSecurityMail });
+const secondFactor = createSecondFactor({
+  getAuth: () => authSupabase, secret: process.env.SUPABASE_SERVICE_ROLE_KEY, sendMail: sendSecurityMail, adminEmails: ADMIN_EMAILS,
+  others: () => people.emails(), onEnter: (req, how) => people.entered(req, how),
+});
+
 /* ── Admin auth middleware - verifies Supabase Auth JWT + admin allowlist ───────
    Two independent checks, both required:
      1. AUTHENTICATION - the Bearer token is a valid, unexpired Supabase Auth JWT
         (verified server-side via getUser()).
-     2. AUTHORIZATION  - the token's verified email is in ADMIN_EMAILS. This is the
+     2. AUTHORIZATION  - the token's verified email is in ADMIN_EMAILS, or on the people
+        list with its access on (lib/people.js; req.person then says what it may open). This is the
         critical second gate: the fitting room ships the PUBLIC anon key, so anyone
         who signs up against it gets a valid JWT. Without the allowlist, "logged in"
         would equal "admin" and any member of the public could read all PII and wipe
         the sessions table.
+     3. SECOND FACTOR  - everyone must also have used a passkey in this session
+        (lib/second-factor.js). Email and password alone open nothing.
    On success the verified email is attached as req.adminEmail for audit logging. */
-async function requireAdminAuth(req, res, next) {
+function requireAdminAuth(req, res, next) { return adminAuth(true, req, res, next); }
+function requirePassword(req, res, next)  { return adminAuth(false, req, res, next); }   // the passkey steps alone: they are how the second check is earned
+async function adminAuth(secondCheck, req, res, next) {
   if (authUnavailable(res)) return;   // no auth client → can't verify → fail closed
   const auth  = req.headers.authorization || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -679,16 +724,32 @@ async function requireAdminAuth(req, res, next) {
        Derived from the VERIFIED email only, by resolveScope() in
        lib/store-scope.js. Deliberately never read from the body, query or a
        header, so there is no input a merchant could supply to widen it. */
-    const { allowed, scope } = resolveScope(email, {
-      adminEmails: ADMIN_EMAILS, storeAccess: STORE_ACCESS,
-    });
+    let person = null;
+    if (!ADMIN_EMAILS.includes(email)) {
+      try { person = appSupabase ? await people.find(email) : null; }
+      catch (err) {
+        console.error("[admin-auth] the people list could not be read:", err?.message);
+        return res.status(503).json({ ok: false, error: "unavailable", message: "הבדיקה של ההרשאות לא הצליחה. אפשר לנסות שוב." });
+      }
+    }
+    /* The people list decides alone for whoever is on it: pausing someone there must also end an
+       older STORE_ACCESS entry. */
+    const { allowed, scope } = person ? { allowed: person.active, scope: person.store }
+      : resolveScope(email, { adminEmails: ADMIN_EMAILS, storeAccess: STORE_ACCESS });
     if (!allowed) {
       console.warn(`[admin-auth] blocked non-admin login: "${email}"`);
+      await people.blocked(req, email);
       return res.status(403).json({ ok: false, error: "forbidden", message: "Not an admin account." });
     }
 
+    if (secondCheck && !secondFactor.proven(req, user, token)) {
+      return res.status(403).json({ ok: false, error: "second_factor", message: "צריך לאמת עם פנים או טביעת אצבע." });
+    }
+    req.adminUser = user;
+    req.adminToken = token;
     req.adminEmail = email;
     req.storeScope = scope;
+    if (!ADMIN_EMAILS.includes(email)) req.person = person || { email, name: email, kind: "brand", access: [], store: scope, active: true };
     if (scope) console.log(`[admin-auth] "${email}" scoped to store "${scope}"`);
     next();
   } catch (err) {
@@ -703,14 +764,19 @@ async function requireAdminAuth(req, res, next) {
    PEAR's own analytics sheet. Deliberately separate from requireAdminAuth so the
    distinction is visible at the route table rather than buried in a handler. */
 function requireSuperAdmin(req, res, next) {
-  if (req.storeScope) {
-    console.warn(`[admin-auth] merchant "${req.adminEmail}" blocked from super-admin route ${req.path}`);
-    return res.status(403).json({
-      ok: false, error: "forbidden", message: "Not available for store accounts.",
-    });
-  }
+  if (req.person || req.storeScope) return refuseRoom(req, res);
   next();
 }
+function refuseRoom(req, res) {
+  console.warn(`[admin-auth] "${req.adminEmail}" has no access to ${req.path}`);
+  return res.status(403).json({ ok: false, error: "forbidden", message: "אין לחשבון הזה גישה לעמדה הזאת." });
+}
+/* One room of the admin, for whoever it was ticked for. */
+const requireRoom = (room) => (req, res, next) => mayOpen(req, room) ? next() : refuseRoom(req, res);
+/* The measurements: the owners, a brand's own person (already pinned to their store), or a teammate with that room. */
+const requireData = (req, res, next) => (req.person?.kind === "brand" && req.storeScope) || mayOpen(req, "analytics") ? next() : refuseRoom(req, res);
+/* A teammate of any room: their own page and home. */
+const requireTeam = (req, res, next) => !req.person || req.person.kind === "team" ? next() : refuseRoom(req, res);
 
 /* storeScope: null = super-admin (every store), string = that store only.
    The filter is applied HERE, in the query, rather than by discarding rows after
@@ -1113,7 +1179,8 @@ async function getUsersWithCounts(req, res) {
     const withCounts = (users || [])
       .filter((u) => !store || counts.has(u.id))
       .map((u) => ({
-        ...u,
+        /* A brand's person sees who measured, not how to reach them. */
+        ...(req.storeScope ? { id: u.id, name: u.name, created_at: u.created_at } : u),
         session_count: counts.get(u.id) || 0,
       }));
 
@@ -1174,7 +1241,7 @@ async function getAverageMeasurements(req, res) {
   }
 }
 
-app.get("/api/admin/stats/averages", requireAdminAuth, getAverageMeasurements);
+app.get("/api/admin/stats/averages", requireAdminAuth, requireData, getAverageMeasurements);
 
 /* GET /api/admin/stats/distributions - admin-only. Height / weight / size
    distributions split by gender (lib/distributions.js), replacing the single
@@ -1234,7 +1301,7 @@ async function getDistributions(req, res) {
   }
 }
 
-app.get("/api/admin/stats/distributions", requireAdminAuth, getDistributions);
+app.get("/api/admin/stats/distributions", requireAdminAuth, requireData, getDistributions);
 
 /* ── Size hesitation - GET /api/admin/size-hesitation (2026-11-25) ───────────────
    Which sizes shoppers switch between in the fitting room and which they end on.
@@ -1271,7 +1338,7 @@ async function readRoomEvents(req, types) {
 }
 /* GET /api/admin/room-events?type=cart_add,cart_open - the raw scoped rows, newest
    first, for any admin section that counts room actions (the cart section). */
-app.get("/api/admin/room-events", requireAdminAuth, async (req, res) => {
+app.get("/api/admin/room-events", requireAdminAuth, requireData, async (req, res) => {
   if (storageUnavailable(res)) return;
   res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
@@ -1295,7 +1362,7 @@ async function getSizeHesitation(req, res) {
     res.status(500).json({ ok: false, error: err?.message });
   }
 }
-app.get("/api/admin/size-hesitation", requireAdminAuth, getSizeHesitation);
+app.get("/api/admin/size-hesitation", requireAdminAuth, requireData, getSizeHesitation);
 
 /* ── POST: save a session → appends to sessions.json ─────────────────────── */
 /* Optional host→store map for tagging INCOMING sessions, e.g.
@@ -1350,7 +1417,10 @@ async function saveSession(req, res) {
   }
 }
 
-/* ── GET: retrieve sessions (open access) → reads from Supabase ───────────── */
+const SESSION_FIELDS = ["id", "session_id", "created_at", "gender", "height", "weight", "chest", "waist", "legs", "size", "garment_id", "garment_name", "garment_type", "sleeve_type", "pants_fit", "store_name"];
+const pickSession = (s) => Object.fromEntries(SESSION_FIELDS.filter((k) => k in s).map((k) => [k, s[k]]));   // a column added later stays inside
+
+/* ── GET: retrieve sessions (admin-only) → reads from Supabase ───────────── */
 async function getSessions(req, res) {
   if (storageUnavailable(res)) return;
   res.set("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -1361,7 +1431,12 @@ async function getSessions(req, res) {
     // the parameter entirely. Response SHAPE is unchanged either way, so the
     // dashboard renders identically — only the row set narrows.
     const store = effectiveStore(req.storeScope, req.query.store_name);
-    const sessions = await readSessionLogs(store);   // newest-first from Supabase ORDER BY
+    const [rows, names] = await Promise.all([
+      readSessionLogs(store),                        // newest-first from Supabase ORDER BY
+      allRows(() => appSupabase.from("users").select("id,name").order("id"), 100_000)
+        .then((l) => new Map(l.map((u) => [u.id, u.name])), (err) => { console.error("[admin/sessions] names:", err?.message); return new Map(); }),
+    ]);
+    const sessions = rows.map((s) => ({ ...(req.storeScope ? pickSession(s) : s), user_name: names.get(s.user_id) || null }));
     console.log(
       `[admin/sessions] Supabase → ${sessions.length} session(s) found` +
       (store ? ` (store "${store}")` : " (all stores)")
@@ -1396,23 +1471,23 @@ async function clearSessions(req, res) {
 /* Canonical routes the dashboard uses. POST (fitting-room ingest) is open but rate
    limited; GET and DELETE are admin-only and require a valid Supabase Auth token. */
 app.post("/api/sessions", sessionLimiter, saveSession);
-app.get("/api/sessions", requireAdminAuth, getSessions);
-app.delete("/api/sessions", requireAdminAuth, clearSessions);
+app.get("/api/sessions", requireAdminAuth, requireData, getSessions);
+app.delete("/api/sessions", requireAdminAuth, requireSuperAdmin, clearSessions);
 
 /* Back-compat aliases (older clients / earlier code paths).
    SECURITY: these MUST carry the same guards as the canonical routes above - the
    GET/DELETE aliases previously had NO auth, which fully bypassed the admin gate
    (unauthenticated read of all data + wipe of the entire table). */
 app.post("/api/session-log",      sessionLimiter, saveSession);
-app.get("/api/admin/sessions",    requireAdminAuth, getSessions);
-app.delete("/api/admin/sessions", requireAdminAuth, clearSessions);
+app.get("/api/admin/sessions",    requireAdminAuth, requireData, getSessions);
+app.delete("/api/admin/sessions", requireAdminAuth, requireSuperAdmin, clearSessions);
 
 /* User identity routes (returning-visitor recognition). POST is rate limited; the
    public GET returns non-PII fields only; the admin list is auth-gated. */
 app.post("/api/users",            userLimiter, createUser);
 app.get("/api/users/:deviceId",   getUserByDevice);
 app.patch("/api/users/:deviceId", userLimiter, updateUserMeasurements);
-app.get("/api/admin/users",       requireAdminAuth, getUsersWithCounts);
+app.get("/api/admin/users",       requireAdminAuth, requireData, getUsersWithCounts);
 
 /* GET /api/admin/stores — the store list behind the dashboard's store selector.
 
@@ -1424,7 +1499,7 @@ app.get("/api/admin/users",       requireAdminAuth, getUsersWithCounts);
    STORE_ACCESS, so a store that has try-ons but no merchant login yet — which is
    every store today — is still selectable. Counts ride along so the UI can show
    them without a second round-trip. */
-app.get("/api/admin/stores", requireAdminAuth, requireSuperAdmin, async (_req, res) => {
+app.get("/api/admin/stores", requireAdminAuth, requireRoom("analytics"), async (_req, res) => {
   if (storageUnavailable(res)) return;
   res.set("Cache-Control", "no-store, no-cache, must-revalidate");
   try {
@@ -1469,10 +1544,74 @@ app.get("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, b
 app.post("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.create);
 app.post("/api/admin/brands/:id", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.update);
 app.post("/api/admin/brands/:id/detect-color", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.detectColor);
+/* The one way a key leaves the server: each opening carries its own passkey check. */
+app.post("/api/admin/brands/:id/key", requireAdminAuth, requireSuperAdmin, brandsReady, rateLimit({ windowMs: 60_000, max: 20 }), secondFactor.confirm, brandAdmin.reveal);
 app.post("/api/admin/brands/:id/rotate-key", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.rotate);
 app.post("/api/admin/brands/:id/delete", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.remove);
 app.get("/api/admin/brands/:id/usage", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.usage);
 app.get("/api/admin/brands/:id/stats", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.stats);
+
+/* Outreach and meetings (lib/outreach.js, lib/meetings.js, lib/google.js). Owners and whoever the room was ticked for, except:
+   the agents' ingest (shared secret), the hourly refresh cron (CRON_SECRET), and Google's redirect
+   back (a signed state that only a super-admin's "connect" could have produced). */
+const superAdmin = [requireAdminAuth, requireSuperAdmin, brandsReady];
+const room = (name) => [requireAdminAuth, requireRoom(name), brandsReady];
+const team = [requireAdminAuth, requireTeam, brandsReady];
+const push = createPush({ getClient: () => appSupabase, owners: ADMIN_EMAILS, find: people.find });
+app.get("/api/admin/push", team, push.show);
+app.post("/api/admin/push", team, push.save);
+app.post("/api/admin/push/off", team, push.forget);
+app.post("/api/admin/push/test", inviteLimiter, team, push.test);
+const outreach = createOutreachHandlers({ getClient: () => appSupabase });
+app.post("/api/admin/outreach/ingest", ingestLimiter, outreach.ingestAuth, brandsReady, outreach.ingest);
+/* Hourly. The notifications go first and on their own: neither job can stop the other. */
+app.get("/api/admin/outreach/refresh/cron", outreach.cronAuth, brandsReady, async (_req, _res, next) => {
+  try { console.log("[push] tick:", (await push.tick()).sent, "sent"); } catch (err) { if (!err?.missingTable) console.error("[push] tick:", err?.message); }
+  next();
+}, outreach.refresh);
+app.post("/api/admin/outreach/refresh", room("outreach"), outreach.refresh);
+app.get("/api/admin/outreach", room("outreach"), outreach.list);
+
+const google = createGoogle({ getClient: () => appSupabase });
+const meetings = createMeetingHandlers({ getClient: () => appSupabase, google,
+  notify: async (_meeting, by, message) => push.notify([...ADMIN_EMAILS, ...(await people.team("meetings").catch(() => [])).map((p) => p.email)].filter((e) => e.toLowerCase() !== by.toLowerCase()), "meetings", "meetings", message) });
+app.get("/api/admin/meetings", room("meetings"), meetings.list);
+app.post("/api/admin/meetings", room("meetings"), meetings.save);
+app.post("/api/admin/meetings/prepare", inviteLimiter, room("meetings"), meetings.prepare);
+app.post("/api/admin/meetings/:id", room("meetings"), meetings.save);
+app.post("/api/admin/meetings/:id/send", room("meetings"), meetings.send);
+app.post("/api/admin/meetings/:id/notes", room("meetings"), meetings.notes);
+app.post("/api/admin/meetings/:id/prep", inviteLimiter, room("meetings"), meetings.prep);
+app.post("/api/admin/meetings/:id/delete", room("meetings"), meetings.remove);
+
+/* Who else may enter, and what they see (lib/people.js). Owners only. */
+app.get("/api/admin/people", superAdmin, people.list);
+app.post("/api/admin/people", superAdmin, people.add);
+app.post("/api/admin/people/save", superAdmin, people.save);
+app.post("/api/admin/people/delete", superAdmin, people.remove);
+
+/* The personal page (lib/profile.js): each admin reads and writes only their own. */
+const profile = createProfileHandlers({ getClient: () => appSupabase, google });
+app.get("/api/admin/profile", team, profile.show);
+app.post("/api/admin/profile", team, profile.save);
+app.post("/api/admin/google/connect", team, profile.googleConnect);
+app.post("/api/admin/google/disconnect", team, profile.googleDisconnect);
+app.get("/api/admin/google/callback", authLimiter, brandsReady, profile.googleCallback);
+
+/* Tasks and the personal home page (lib/tasks.js). Someone who is not an owner gets only their own tasks. */
+const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS, team: () => people.team("tasks"), notify: push.notify });
+app.get("/api/admin/home", team, tasks.home);
+app.get("/api/admin/home/insights", room("analytics"), tasks.insights);
+app.post("/api/admin/home/name", team, tasks.rename);
+app.get("/api/admin/tasks", room("tasks"), tasks.list);
+app.post("/api/admin/tasks", room("tasks"), tasks.save);
+app.post("/api/admin/tasks/:id", room("tasks"), tasks.save);
+app.post("/api/admin/tasks/:id/delete", room("tasks"), tasks.remove);
+app.post("/api/admin/tasks/:id/take", room("tasks"), tasks.take);
+app.get("/api/admin/tasks/:id/notes", room("tasks"), tasks.notes);
+app.post("/api/admin/tasks/:id/notes", room("tasks"), tasks.addNote);
+app.get("/api/admin/tasks/notes/:id/image", room("tasks"), tasks.image);
+app.post("/api/admin/tasks/notes/:id/delete", room("tasks"), tasks.removeNote);
 
 /* Authorization probe for the login screen. Sign-in itself is now plain
    Supabase signInWithPassword() straight from the browser — authentication no
@@ -1489,11 +1628,18 @@ app.get("/api/admin/brands/:id/stats", requireAdminAuth, requireSuperAdmin, bran
    the Vercel project.
 
    Returns only the caller's own verified email — nothing they did not present. */
+const passkeyLimiter = rateLimit({ windowMs: 60_000, max: 30 });
+for (const [route, handler] of Object.entries({
+  state: secondFactor.state, options: secondFactor.options, verify: secondFactor.verify, code: secondFactor.sendCode,
+  "enroll/options": secondFactor.enrollOptions, enroll: secondFactor.enroll, devices: secondFactor.devices, remove: secondFactor.remove, reset: secondFactor.reset,
+})) app.post(`/api/admin/passkey/${route}`, passkeyLimiter, requirePassword, handler);
+
 app.get("/api/admin/whoami", authLimiter, requireAdminAuth, (req, res) => {
   // `store` is additive: null for a super-admin, the store name for a merchant.
   // The existing dashboard ignores unknown fields, so this changes no rendering —
   // it exists so the scope is checkable without reading server logs.
-  res.json({ ok: true, email: req.adminEmail, store: req.storeScope ?? null });
+  const p = req.person;
+  res.json({ ok: true, email: req.adminEmail, store: req.storeScope ?? null, kind: p ? p.kind : "owner", access: p ? p.access : null });
 });
 
 /* GET /api/admin/diagnostics — what THIS running process actually sees.
@@ -1620,8 +1766,12 @@ function pruneResetMap(map, max = ADMIN_RESET_MAX_ENTRIES) {
   }
 }
 
-function isResetAllowed(email) {
-  return PASSWORD_RESET_EMAILS.includes(email);
+/* The owners' list, or someone on the people screen whose access is on. A list that cannot be read allows nobody. */
+async function isResetAllowed(email) {
+  if (PASSWORD_RESET_EMAILS.includes(email)) return true;
+  if (ADMIN_EMAILS.includes(email) || !appSupabase) return false;
+  try { return Boolean((await people.find(email))?.active); }
+  catch (err) { console.error("[admin-reset] people:", err?.message); return false; }
 }
 
 /* Shape check only. Runs before the allowlist so a malformed string is a 400
@@ -1647,43 +1797,9 @@ async function findSupabaseUserByEmail(email) {
   return null;
 }
 
-/* Resend delivery. Mirrors /api/send-otp above: same provider, same sender, same
-   env var. The key is read from process.env and never leaves the server —
-   nothing in admin.js or any other browser-delivered file references it. */
-async function sendResetEmail(email, code) {
-  if (!process.env.RESEND_API_KEY) throw new Error("RESEND_API_KEY not configured");
-  const minutes = Math.round(ADMIN_OTP_TTL_MS / 60_000);
-  const resp = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: process.env.RESEND_FROM || "PEAR Admin <onboarding@resend.dev>",
-      to: email,
-      subject: `PEAR Admin — קוד איפוס סיסמה: ${code}`,
-      html: `
-        <div dir="rtl" style="font-family:sans-serif;max-width:420px;margin:0 auto;padding:32px;">
-          <h2 style="color:#000;margin:0 0 8px;">PEAR Admin</h2>
-          <p style="margin:0 0 20px;">קוד לאיפוס הסיסמה שלך:</p>
-          <div style="background:#f4f4f4;border-radius:8px;padding:24px;text-align:center;
-                      font-size:32px;font-weight:700;letter-spacing:8px;color:#000;">${code}</div>
-          <p style="color:#666;font-size:13px;margin-top:24px;">
-            הקוד תקף ל-${minutes} דקות וניתן לשימוש חד-פעמי.
-          </p>
-          <p style="color:#999;font-size:12px;margin-top:16px;">
-            אם לא ביקשת לאפס סיסמה, אפשר להתעלם מהודעה זו — לא בוצע שינוי.
-          </p>
-        </div>`,
-    }),
-  });
-  if (!resp.ok) {
-    // Resend's error body can echo the recipient; log the status only.
-    console.error(`[admin-reset] Resend responded ${resp.status}`);
-    throw new Error(`resend_${resp.status}`);
-  }
-}
+/* Same sender as the sign-in mails: the old shared address reached only the Resend account's own owner. */
+const sendResetEmail = (email, code) => sendSecurityMail(email, "PEAR Admin: קוד לבחירת סיסמה", [
+  "זה הקוד לבחירת סיסמה באדמין של PEAR:", { code }, `הקוד תקף ל-${Math.round(ADMIN_OTP_TTL_MS / 60_000)} דקות, לשימוש אחד.`, "לא ביקשת קוד? אפשר להתעלם. לא בוצע שינוי."]);
 
 /* ── Step 1: request a code ───────────────────────────────────────────────── */
 app.post("/api/auth/request-reset", resetLimiter, async (req, res) => {
@@ -1692,7 +1808,7 @@ app.post("/api/auth/request-reset", resetLimiter, async (req, res) => {
   if (!validResetEmail(email)) {
     return res.status(400).json({ ok: false, error: "invalid_email", message: "כתובת אימייל לא תקינה." });
   }
-  if (!isResetAllowed(email)) {
+  if (!(await isResetAllowed(email))) {
     console.warn("[admin-reset] blocked: address not on the reset allowlist");
     return res.status(403).json({
       ok: false,
@@ -1740,14 +1856,14 @@ app.post("/api/auth/request-reset", resetLimiter, async (req, res) => {
 });
 
 /* ── Step 2: verify the code, exchange it for a single-use ticket ─────────── */
-app.post("/api/auth/verify-otp", resetLimiter, (req, res) => {
+app.post("/api/auth/verify-otp", resetLimiter, async (req, res) => {
   const email = String(req.body?.email || "").toLowerCase().trim();
   const code  = String(req.body?.code  || "").trim();
 
   if (!validResetEmail(email) || !/^\d{4,10}$/.test(code)) {
     return res.status(400).json({ ok: false, error: "invalid_input", message: "קוד לא תקין." });
   }
-  if (!isResetAllowed(email)) {
+  if (!(await isResetAllowed(email))) {
     return res.status(403).json({ ok: false, error: "not_authorized", message: "כתובת זו אינה מורשית." });
   }
 
@@ -1794,7 +1910,7 @@ app.post("/api/auth/reset-password", resetLimiter, async (req, res) => {
   if (!validResetEmail(email) || !ticket) {
     return res.status(400).json({ ok: false, error: "invalid_input", message: "בקשה לא תקינה." });
   }
-  if (!isResetAllowed(email)) {
+  if (!(await isResetAllowed(email))) {
     return res.status(403).json({ ok: false, error: "not_authorized", message: "כתובת זו אינה מורשית." });
   }
 
@@ -1837,12 +1953,10 @@ app.post("/api/auth/reset-password", resetLimiter, async (req, res) => {
   }
 
   try {
+    /* The code reached this mailbox, so the address is proven: a first password also opens the account. */
     const user = await findSupabaseUserByEmail(email);
-    if (!user) {
-      console.error("[admin-reset] allowlisted address has no matching Supabase user");
-      return res.status(404).json({ ok: false, error: "user_not_found", message: "לא נמצא משתמש תואם." });
-    }
-    const { error } = await authSupabase.auth.admin.updateUserById(user.id, { password });
+    const { error } = user ? await authSupabase.auth.admin.updateUserById(user.id, { password, email_confirm: true })
+      : await authSupabase.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) {
       console.error("[admin-reset] password update failed:", error?.status || "", error?.name || "error");
       return res.status(502).json({ ok: false, error: "update_failed", message: "עדכון הסיסמה נכשל." });
@@ -2183,6 +2297,13 @@ app.get(["/fitting-room", "/fitting-room/"], (req, res) => {
 
 /* ── Static hosting ──────────────────────────────────────────────────────── */
 const uiRoot = __dirname;
+
+/* The deployment holds the server's own files beside the pages. They are no page's business. */
+app.use((req, res, next) => {
+  let p; try { p = path.posix.normalize("/" + decodeURIComponent(req.path).replace(/\\/g, "/")).toLowerCase(); } catch { return res.sendStatus(400); }
+  if (/^\/(server\.js|(lib|docs|test|scripts|scanner|node_modules)(\/|$)|(package|package-lock|vercel)\.json$)|\.(sql|md)$/.test(p)) return res.status(404).json({ error: "not_found" });
+  next();
+});
 
 /* serve-static for all assets (JS, CSS, images, fonts…) */
 app.use(express.static(uiRoot, { extensions: ["html"], index: false }));

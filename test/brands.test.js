@@ -12,7 +12,7 @@ function fakeDb(tables, fail) {
   return { from(name) {
     let rows = tables[name], op = null, patch;
     const q = {
-      select: () => q, order: () => q,
+      select: () => q, order: (k, o) => { if (o?.ascending === false) rows = [...rows].sort((a, b) => (a[k] < b[k] ? 1 : -1)); return q; },
       eq: (k, v) => { rows = rows.filter((r) => r[k] === v); return q; },
       gte: (k, v) => { rows = rows.filter((r) => r[k] >= v); return q; },
       in: (k, v) => { rows = rows.filter((r) => v.includes(r[k])); return q; },
@@ -70,13 +70,16 @@ test("create, edit, rotate: the key is made here and cannot be set by the caller
   const t = { brands: [], brand_usage: [] }, h = make(t);
   const made = await call(h.create, { body: { name: "FOX", allowed_domains: ["https://fox.co.il"], public_key: "pk_mine" } });
   assert.equal(made.code, 201);
-  const key = made.body.brand.public_key;
+  const key = t.brands[0].public_key;
+  assert.equal(made.body.brand.key_hint, key.slice(0, 7));
   assert.match(key, /^pk_[0-9a-f]{32}$/);
   const upd = await call(h.update, { params: { id: ID }, body: { active: false, monthly_limit: 10, public_key: "pk_mine" } });
-  assert.equal(upd.body.brand.active, false); assert.equal(upd.body.brand.monthly_limit, 10); assert.equal(upd.body.brand.public_key, key);
+  assert.equal(upd.body.brand.active, false); assert.equal(upd.body.brand.monthly_limit, 10); assert.equal(t.brands[0].public_key, key);
   assert.deepEqual(upd.body.brand.allowed_domains, ["fox.co.il"]);
   const rot = await call(h.rotate, { params: { id: ID } });
-  assert.notEqual(rot.body.brand.public_key, key);
+  assert.notEqual(t.brands[0].public_key, key);
+  assert.equal((await call(h.reveal, { params: { id: ID } })).body.public_key, t.brands[0].public_key);
+  for (const r of [made, upd, rot, await call(h.list)]) assert.doesNotMatch(JSON.stringify(r.body), /pk_[0-9a-f]{5}|public_key/, "no answer but reveal carries the key");
   assert.equal((await call(h.update, { params: { id: ID.replace(/1/g, "2") }, body: { active: true } })).code, 404);
   assert.equal((await call(h.update, { params: { id: "x" }, body: { active: true } })).code, 400);
   assert.equal((await call(h.create, { body: { name: "A", allowed_domains: ["co.il"] } })).code, 400);
@@ -86,6 +89,7 @@ test("the list carries this month's try-ons, past 1000 rows, and not the classif
   usage.push({ brand_id: ID, day: "2026-12-02", kind: "classify_images", count: 99 }, { brand_id: ID, day: "2026-11-30", kind: "live_session", count: 50 });
   const r = await call(make({ brands: [{ id: ID, name: "FOX" }], brand_usage: usage }).list);
   assert.equal(r.body.brands[0].month_tryons, 1500);
+  assert.equal(r.body.brands[0].last_used, "2026-12-02");
 });
 test("tables not created yet: a clear answer, not a crash", async () => {
   const r = await call(make({ brands: [], brand_usage: [] }, { code: "PGRST205", message: "no table" }).list);
@@ -94,7 +98,9 @@ test("tables not created yet: a clear answer, not a crash", async () => {
 test("every brands route is super-admin only", () => {
   const src = readFileSync(new URL("../server.js", import.meta.url), "utf8");
   const routes = src.match(/app\.\w+\("\/api\/admin\/brands[^\n]*/g);
-  assert.equal(routes.length, 8);
+  assert.equal(routes.length, 9);
+  assert.match(routes.find((r) => r.includes("/:id/key\"")), /secondFactor\.confirm, brandAdmin\.reveal\)/);
+  assert.equal(src.split("brandAdmin.reveal").length, 2);
   for (const r of routes) assert.match(r, /requireAdminAuth, requireSuperAdmin, brandsReady, /);
 });
 test("the shopper routes that cost money are closed here, ahead of their old handlers", () => {

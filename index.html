@@ -2,22 +2,40 @@
 <html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>PEAR · Admin Dashboard</title>
   <link rel="icon" type="image/png" href="pear-logo.png">
+  <!-- Added to a phone's home screen it opens as an app. With credentials: a preview sits behind a sign-in. -->
+  <link rel="manifest" href="admin.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="app-icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="PEAR Admin">
+  <meta name="theme-color" content="#F4F1EA">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600;700&family=Heebo:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="admin.css?v=25">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <link rel="stylesheet" href="admin.css?v=37">
 </head>
 <body>
-  <!-- Entire dashboard is rendered by admin.js into #app. No static content markup. -->
-  <div id="app"></div>
-  <script src="admin-charts.js?v=2"></script>
-  <script src="admin.js?v=24"></script>
+  <!-- Everything is rendered by admin.js into #app. This logo stands until it does. -->
+  <div id="app">
+    <div class="boot" role="status" aria-label="טוען">
+      <img src="pear-logo.png" alt="" width="44" height="63"><i></i>
+    </div>
+  </div>
+  <!-- After the markup, so the logo is on screen while these load. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="admin-charts.js?v=3"></script>
+  <script src="admin-outreach.js?v=3"></script>
+  <script src="admin-calendar.js?v=1"></script>
+  <script src="admin-passkey.js?v=3"></script>
+  <script src="admin-tasks.js?v=5"></script>
+  <script src="admin-meetings.js?v=7"></script>
+  <script src="admin-profile.js?v=2"></script>
+  <script src="admin-push.js?v=1"></script>
+  <script src="admin-people.js?v=1"></script>
+  <script src="admin.js?v=33"></script>
 </body>
 </html>
