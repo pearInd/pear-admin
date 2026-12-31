@@ -70,8 +70,7 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, go, pr
     const text = g.missingTable ? ["היומן עדיין לא זמין", "יש להריץ את supabase_setup_v22.sql ב-Supabase."]
       : g.connected ? [`היומן שלך מחובר: <bdi>${esc(g.email)}</bdi>`, "האירוע וקישור ה-Meet נוצרים ביומן הזה. ההזמנה יוצאת במייל מ-yair@pear-ai.io, עם העתק לאיתי."]
       : ["היומן שלך עדיין לא מחובר", "כדי לשלוח הזמנות צריך לחבר את Google בעמוד האישי."];
-    return `<span class="google__dot${g.connected ? " is-on" : ""}" aria-hidden="true"></span>
-      <div><b>${text[0]}</b><p>${text[1]}</p>${notice ? `<p class="google__notice">${esc(notice)}</p>` : ""}</div>
+    return `<div><b>${text[0]}</b><p>${text[1]}</p>${notice ? `<p class="google__notice">${esc(notice)}</p>` : ""}</div>
       ${g.connected ? "" : `<button class="dash-btn is-primary" type="button" data-act="connect">לעמוד האישי</button>`}`;
   }
 

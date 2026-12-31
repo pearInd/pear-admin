@@ -31,6 +31,7 @@ import { createOutreachHandlers } from "./lib/outreach.js";
 import { createGoogle } from "./lib/google.js";
 import { createMeetingHandlers } from "./lib/meetings.js";
 import { createProfileHandlers } from "./lib/profile.js";
+import { createPush } from "./lib/push.js";
 import { createTaskHandlers } from "./lib/tasks.js";
 import { createSecondFactor } from "./lib/second-factor.js";
 import { createPeople, mayOpen } from "./lib/people.js";
@@ -1556,14 +1557,24 @@ app.get("/api/admin/brands/:id/stats", requireAdminAuth, requireSuperAdmin, bran
 const superAdmin = [requireAdminAuth, requireSuperAdmin, brandsReady];
 const room = (name) => [requireAdminAuth, requireRoom(name), brandsReady];
 const team = [requireAdminAuth, requireTeam, brandsReady];
+const push = createPush({ getClient: () => appSupabase, owners: ADMIN_EMAILS, find: people.find });
+app.get("/api/admin/push", team, push.show);
+app.post("/api/admin/push", team, push.save);
+app.post("/api/admin/push/off", team, push.forget);
+app.post("/api/admin/push/test", inviteLimiter, team, push.test);
 const outreach = createOutreachHandlers({ getClient: () => appSupabase });
 app.post("/api/admin/outreach/ingest", ingestLimiter, outreach.ingestAuth, brandsReady, outreach.ingest);
-app.get("/api/admin/outreach/refresh/cron", outreach.cronAuth, brandsReady, outreach.refresh);
+/* Hourly. The notifications go first and on their own: neither job can stop the other. */
+app.get("/api/admin/outreach/refresh/cron", outreach.cronAuth, brandsReady, async (_req, _res, next) => {
+  try { console.log("[push] tick:", (await push.tick()).sent, "sent"); } catch (err) { if (!err?.missingTable) console.error("[push] tick:", err?.message); }
+  next();
+}, outreach.refresh);
 app.post("/api/admin/outreach/refresh", room("outreach"), outreach.refresh);
 app.get("/api/admin/outreach", room("outreach"), outreach.list);
 
 const google = createGoogle({ getClient: () => appSupabase });
-const meetings = createMeetingHandlers({ getClient: () => appSupabase, google });
+const meetings = createMeetingHandlers({ getClient: () => appSupabase, google,
+  notify: async (_meeting, by, message) => push.notify([...ADMIN_EMAILS, ...(await people.team("meetings").catch(() => [])).map((p) => p.email)].filter((e) => e.toLowerCase() !== by.toLowerCase()), "meetings", "meetings", message) });
 app.get("/api/admin/meetings", room("meetings"), meetings.list);
 app.post("/api/admin/meetings", room("meetings"), meetings.save);
 app.post("/api/admin/meetings/prepare", inviteLimiter, room("meetings"), meetings.prepare);
@@ -1588,7 +1599,7 @@ app.post("/api/admin/google/disconnect", team, profile.googleDisconnect);
 app.get("/api/admin/google/callback", authLimiter, brandsReady, profile.googleCallback);
 
 /* Tasks and the personal home page (lib/tasks.js). Someone who is not an owner gets only their own tasks. */
-const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS, team: () => people.team("tasks") });
+const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS, team: () => people.team("tasks"), notify: push.notify });
 app.get("/api/admin/home", team, tasks.home);
 app.get("/api/admin/home/insights", room("analytics"), tasks.insights);
 app.post("/api/admin/home/name", team, tasks.rename);

@@ -11,6 +11,7 @@
           "*.js",
           "*.png",
           "*.svg",
+          "*.webmanifest",
           "fitting-room/**",
           "widget/**",
           "pear interface/**",
