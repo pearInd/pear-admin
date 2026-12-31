@@ -176,5 +176,11 @@
     } };
   }
 
-  window.PearPasskey = { gate, room };
+  /* One more check, for one thing: `answer()` asks the device and hands back what the server verifies. */
+  function again(token) {
+    const step = ready(() => caller(token)("options"));
+    return { prepare: () => { step.load().catch(() => {}); }, answer: async () => ask((await step.take()).options), why };
+  }
+
+  window.PearPasskey = { gate, room, again };
 })();

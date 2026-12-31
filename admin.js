@@ -480,7 +480,7 @@
       <div id="viewBrands" class="view" hidden dir="rtl">
         <div id="brandSummary" class="brand-summary" hidden></div>
         <p id="brandsState" class="empty" role="status" hidden></p>
-        <div id="brandsRoot">${skeleton.blocks(2, "sk-card")}</div>
+        <div id="brandsRoot">${skeleton.blocks(3, "sk-key")}</div>
       </div>
 
       <div id="viewOutreach" class="view" hidden dir="rtl"></div>
@@ -1760,7 +1760,7 @@
         : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (res.status === 401) { await signedOut(); }
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || "הפעולה נכשלה. אפשר לנסות שוב.");
+      if (!res.ok || !data || !data.ok) throw Object.assign(new Error((data && data.message) || "הפעולה נכשלה. אפשר לנסות שוב."), { shown: true });
       return data;
     }
 
@@ -1770,7 +1770,9 @@
       return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160 ? "#0D0D0D" : "#fff";
     };
     const linesOf = (text) => text.split(/[\s,]+/).filter(Boolean);
-    const embedOf = (b) => `<script src="${EMBED_SRC}" data-pear-key="${b.public_key}"></` + `script>`;
+    const embedOf = (key) => `<script src="${EMBED_SRC}" data-pear-key="${key}"></` + `script>`;
+    const DOTS = "•".repeat(12), hintOf = (b) => (b.key_hint || "pk_") + DOTS;
+    const dayOf = (v) => v ? new Date(v).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "numeric", timeZone: "Asia/Jerusalem" }) : "עוד לא";
 
     /* Two brands on one domain: an embed without a key cannot be matched there. */
     function sharedDomains(b) {
@@ -1793,43 +1795,86 @@
         </div>`;
     }
 
+    const LOCK = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>`;
+    const lockedHTML = (b) => `
+          <div class="key-box__line"><span>מפתח</span><button type="button" class="key-pill" data-act="reveal"><span dir="ltr">${esc(hintOf(b))}</span>${LOCK}</button></div>
+          <p class="key-box__note" role="status">המפתח וקוד ההטמעה מוסתרים. לחיצה על המפתח תציג אותם, אחרי אימות עם פנים או טביעת אצבע.</p>`;
+    const openedHTML = (key) => `
+          <div class="key-box__line"><span>מפתח</span><code dir="ltr">${esc(key)}</code><button class="dash-btn" type="button" data-act="copy-key">העתקה</button></div>
+          <div class="key-box__line"><span>קוד הטמעה לאתר</span><code dir="ltr">${esc(embedOf(key))}</code><button class="dash-btn" type="button" data-act="copy-embed">העתקה</button></div>
+          <div class="key-box__foot"><i></i><p class="key-box__note" role="status">המפתח יוסתר שוב בעוד דקה.</p><button class="dash-btn" type="button" data-act="hide">הסתרה עכשיו</button></div>`;
+
+    /* An opened key lives here only: never in the list, the cache or a row that is closed. */
+    const SHOW_MS = 60_000, passkey = PearPasskey.again(currentToken);
+    let shown = null;                                    // { id, key, timer }
+    function hideKey() {
+      if (!shown) return;
+      const { id, timer } = shown; shown = null; clearTimeout(timer);
+      const card = cardOf(id), b = brands.find((x) => x.id === id);
+      if (card && b) { card.querySelector(".key-box").innerHTML = lockedHTML(b); card.classList.remove("is-shown"); }
+    }
+    async function revealKey(card, b) {
+      hideKey(); openRow(card, true);
+      const box = card.querySelector(".key-box"), note = () => box.querySelector(".key-box__note");
+      if (card.classList.contains("is-asking")) return;
+      card.classList.add("is-asking"); note().classList.remove("is-bad"); note().textContent = "ממתין לאימות במכשיר…";
+      try {
+        const { public_key: key } = await brandsApi(`/${b.id}/key`, { response: await passkey.answer() });
+        if (card.isConnected && card.classList.contains("is-open")) {
+          shown = { id: b.id, key, timer: setTimeout(hideKey, SHOW_MS) };
+          box.innerHTML = openedHTML(key); card.classList.add("is-shown");
+        }
+      } catch (err) { if (note()) { note().textContent = passkey.why(err); note().classList.add("is-bad"); } }
+      card.classList.remove("is-asking");
+    }
+    document.addEventListener("visibilitychange", () => { if (document.hidden) hideKey(); });
+
+    const cardOf = (id) => [...$("brandsRoot")?.children || []].find((c) => c.dataset.id === id);
+    /* One row open at a time. What was typed in a closed row's form stays there. */
+    function openRow(card, on) {
+      if (on) document.querySelectorAll("#brandsRoot .key-row.is-open").forEach((c) => { if (c !== card) openRow(c, false); });
+      else if (shown?.id === card.dataset.id) hideKey();
+      if (on === card.classList.contains("is-open")) return;
+      card.classList.toggle("is-open", on); setFold(card);
+      if (on) { passkey.prepare(); fillBrandStats(card); }
+    }
+    function setFold(card) {
+      const on = card.classList.contains("is-open");
+      card.querySelector(".key-row__open").setAttribute("aria-expanded", String(on));
+      card.querySelector(".key-row__fold").inert = !on;
+    }
+
     function brandCardHTML(b) {
       const shared = sharedDomains(b);
       const used = Number(b.month_tryons || 0).toLocaleString("en-US");
-      const limit = b.monthly_limit == null ? "ללא מגבלה" : "מתוך " + Number(b.monthly_limit).toLocaleString("en-US");
       const domains = b.allowed_domains || [];
       return `
-        <header class="brand-head">
-          <span class="brand-avatar" aria-hidden="true"${b.color ? ` style="background:${esc(b.color)};color:${onColor(b.color)}"` : ""}>${esc([...String(b.name || "?")][0].toUpperCase())}</span>
-          <div class="brand-title">
-            <h2>${esc(b.name)}</h2>
-            <p><bdi dir="ltr">${esc(domains.join(" · ") || "אין דומיין")}</bdi></p>
-          </div>
+        <div class="key-row__head">
+          <button type="button" class="key-row__open" data-act="open" aria-expanded="false" aria-controls="key-${esc(b.id)}">
+            <span class="brand-avatar" aria-hidden="true"${b.color ? ` style="background:${esc(b.color)};color:${onColor(b.color)}"` : ""}>${esc([...String(b.name || "?")][0].toUpperCase())}</span>
+            <span class="key-row__name"><b>${esc(b.name)}</b><bdi dir="ltr">${esc(domains[0] || "אין דומיין")}${domains.length > 1 ? ` +${domains.length - 1}` : ""}</bdi></span>
+          </button>
+          <button type="button" class="key-pill" data-act="reveal" aria-label="הצגת המפתח של ${esc(b.name)}, עם פנים או טביעת אצבע"><span dir="ltr">${esc(hintOf(b))}</span>${LOCK}</button>
+          <span class="key-row__cell"><small>נוצר</small>${dayOf(b.created_at)}</span>
+          <span class="key-row__cell"><small>שימוש אחרון</small>${dayOf(b.last_used)}</span>
+          <span class="key-row__cell"><small>מדידות החודש</small><span><b>${used}</b>${b.monthly_limit == null ? "" : ` / ${Number(b.monthly_limit).toLocaleString("en-US")}`}</span></span>
           <span class="brand-pill${b.active ? " is-on" : ""}">${b.active ? "פעיל" : "כבוי"}</span>
-        </header>
-        <div class="brand-swatch">${b.color
-          ? `<i style="background:${esc(b.color)}"></i><span>צבע המותג</span><bdi dir="ltr">${esc(b.color)}</bdi>`
-          : `<i></i><span>אין צבע שמור. הכפתור לוקח את צבע כפתור הסל באתר.</span>`}</div>
-        <div class="brand-hero">
-          <p><b>${used}</b><span>${limit}</span></p>
-          <span class="brand-used">מדידות החודש</span>
-          ${limitBarHTML(b)}
+          <svg class="key-row__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </div>
+        <div class="key-row__fold" id="key-${esc(b.id)}" inert><div><div class="key-row__in">
+        <div class="key-box">${lockedHTML(b)}</div>
+        <dl class="key-facts"><div><dt>נוצר</dt><dd>${dayOf(b.created_at)}</dd></div><div><dt>שימוש אחרון</dt><dd>${dayOf(b.last_used)}</dd></div><div><dt>מדידות החודש</dt><dd>${used}</dd></div></dl>
+        ${limitBarHTML(b)}
         ${domains.length ? "" : `<p class="brand-warn">אין דומיינים מורשים, ולכן המפתח לא יעבוד באף אתר.</p>`}
         ${shared.length ? `<p class="brand-warn">הדומיין <bdi>${esc(shared.join(", "))}</bdi> רשום גם אצל מותג אחר. שם יעבוד רק קוד הטמעה עם מפתח.</p>` : ""}
         <div class="brand-stats">${brandStats[b.id] ? brandStatsHTML(brandStats[b.id]) : `<div class="brand-kpis">${skeleton.blocks(6, "sk-kpi")}</div>${skeleton.blocks(1, "sk-spark")}`}</div>
-        <div class="brand-embed">
-          <div class="brand-embed__bar"><span>קוד הטמעה לאתר</span><button type="button" data-act="copy-embed">העתקה</button></div>
-          <code dir="ltr">${esc(embedOf(b))}</code>
-        </div>
         <div class="brand-actions">
           <button class="dash-btn" type="button" data-act="dashboard">הצג בדשבורד</button>
           <button class="dash-btn" type="button" data-act="usage" aria-expanded="false">שימוש לפי סוג, 30 יום</button>
         </div>
         <div class="brand-usage" hidden></div>
         <details class="brand-settings">
-          <summary>הגדרות ומפתח</summary>
-          <div class="brand-code"><span>מפתח</span><code dir="ltr">${esc(b.public_key)}</code><button class="dash-btn" type="button" data-act="copy-key">העתקה</button></div>
+          <summary>הגדרות</summary>
           <form class="brand-form" novalidate>
             <label class="brand-field"><span>שם המותג</span><input name="name" maxlength="80" value="${esc(b.name)}"></label>
             <label class="brand-field"><span>דומיינים מורשים, אחד בכל שורה</span><textarea name="domains" rows="3" dir="ltr">${esc(domains.join("\n"))}</textarea></label>
@@ -1846,7 +1891,8 @@
             <button class="dash-btn brand-delete" type="button" data-act="delete">מחיקת המפתח</button>
           </div>
         </details>
-        <p class="brand-msg" role="status"></p>`;
+        <p class="brand-msg" role="status"></p>
+        </div></div></div>`;
     }
 
     function brandSummaryHTML() {
@@ -1858,7 +1904,7 @@
         <div class="${near ? "is-alert" : ""}"><b>${near}</b><span>מותגים קרובים למכסה</span></div>`;
     }
 
-    /* Each card shows its store's numbers as soon as it is on screen. */
+    /* A row's numbers are asked for when it opens. */
     async function fillBrandStats(card) {
       const box = card.querySelector(".brand-stats");
       const id = card.dataset.id;
@@ -1891,30 +1937,30 @@
       state.textContent = "אין עדיין מותגים.";
       state.hidden = list.length > 0;
       root.querySelectorAll(":scope > .sk").forEach((el) => el.remove());
-      root.querySelectorAll(".brand-card").forEach((c) => { if (!list.some((b) => b.id === c.dataset.id)) { delete drawn[c.dataset.id]; c.remove(); } });
+      root.querySelectorAll(".key-row").forEach((c) => { if (!list.some((b) => b.id === c.dataset.id)) { delete drawn[c.dataset.id]; c.remove(); } });
       list.forEach((b, i) => {
         let card = [...root.children].find((c) => c.dataset.id === b.id);
         const sig = JSON.stringify([b, sharedDomains(b)]);
         if (!card) {
           card = document.createElement("section");
-          card.className = "card brand-card"; card.dataset.id = b.id;
+          card.className = "key-row"; card.dataset.id = b.id;
           root.insertBefore(card, root.children[i] || null);
-        } else if (drawn[b.id] === sig || card.querySelector(".brand-settings[open], .brand-usage:not([hidden])")) return;
+        } else if (drawn[b.id] === sig || card.querySelector(".brand-settings[open], .brand-usage:not([hidden])") || shown?.id === b.id || card.classList.contains("is-asking")) return;
         drawn[b.id] = sig;
-        card.innerHTML = brandCardHTML(b);
+        card.innerHTML = brandCardHTML(b); setFold(card);
+        if (card.classList.contains("is-open")) fillBrandStats(card);
       });
       $("brandSummary").hidden = list.length === 0;
       paint("brandSummary", brandSummaryHTML(), (html) => { $("brandSummary").innerHTML = html; });
     }
 
     async function loadBrands() {
-      const kept = !brands.length && cacheGet(cacheKey("brands"));
+      const kept = !brands.length && cacheGet(cacheKey("brands"))?.map(({ public_key, ...b }) => b);   // an older version kept the key here
       if (kept) drawBrands(kept);
       try {
         const { brands: list } = await brandsApi("?_=" + Date.now());
         cachePut(cacheKey("brands"), list);
         drawBrands(list);
-        document.querySelectorAll("#brandsRoot .brand-card").forEach(fillBrandStats);
       } catch (err) {
         const state = $("brandsState");
         if (!state) return;
@@ -1930,7 +1976,8 @@
       delete drawn[brand.id];
       cachePut(cacheKey("brands"), brands);
       const open = !!card.querySelector(".brand-settings")?.open;
-      card.innerHTML = brandCardHTML(brands[i]);
+      if (shown?.id === brand.id) hideKey();
+      card.innerHTML = brandCardHTML(brands[i]); setFold(card);
       card.querySelector(".brand-settings").open = open;
       paint("brandSummary", brandSummaryHTML(), (html) => { $("brandSummary").innerHTML = html; });
       fillBrandStats(card);
@@ -1986,10 +2033,12 @@
       const form = e.currentTarget, msg = form.querySelector(".brand-msg"), btn = form.querySelector("button");
       btn.disabled = true; msg.textContent = "";
       try {
-        await brandsApi("", brandFormBody(form));
+        const { brand } = await brandsApi("", brandFormBody(form));
         form.reset();
         await loadBrands();
         await createSheet.close(); showView("brands");
+        const card = cardOf(brand.id);
+        if (card) { openRow(card, true); card.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
       } catch (err) { msg.textContent = err.message; }
       btn.disabled = false;
     });
@@ -2000,7 +2049,7 @@
 
     $("brandsRoot").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const card = e.target.closest(".brand-card"), btn = e.target.querySelector("button");
+      const card = e.target.closest(".key-row"), btn = e.target.querySelector("button");
       btn.disabled = true;
       try { putBrand(card, (await brandsApi("/" + card.dataset.id, brandFormBody(e.target))).brand, "נשמר."); }
       catch (err) { card.querySelector(".brand-msg").textContent = err.message; btn.disabled = false; }
@@ -2009,7 +2058,7 @@
     $("brandsRoot").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-act]");
       if (!btn) return;
-      const card = btn.closest(".brand-card"), id = card.dataset.id, act = btn.dataset.act;
+      const card = btn.closest(".key-row"), id = card.dataset.id, act = btn.dataset.act;
       const b = brands.find((x) => x.id === id);
       if (act === "detect-color") {
         const msg = card.querySelector(".brand-msg"), form = btn.closest("form");
@@ -2022,8 +2071,11 @@
         btn.disabled = false;
         return;
       }
-      if (act === "copy-key") return copyText(btn, b.public_key);
-      if (act === "copy-embed") return copyText(btn, embedOf(b));
+      if (act === "open") return openRow(card, !card.classList.contains("is-open"));
+      if (act === "reveal") return revealKey(card, b);
+      if (act === "hide") return hideKey();
+      if (act === "copy-key") return shown && copyText(btn, shown.key);
+      if (act === "copy-embed") return shown && copyText(btn, embedOf(shown.key));
       if (act === "rotate" && !confirm(`להחליף את המפתח של ${b.name}? קוד ההטמעה הקיים באתר יפסיק לעבוד עד שיוחלף.`)) return;
       if (act === "toggle" && b.active && !confirm(`לכבות את ${b.name}?`)) return;
       let typed = null;
@@ -2041,7 +2093,7 @@
           paint("brandSummary", brandSummaryHTML(), (html) => { $("brandSummary").innerHTML = html; });
           return;
         }
-        if (act === "rotate") return putBrand(card, (await brandsApi(`/${id}/rotate-key`, {})).brand, "המפתח הוחלף. יש לעדכן את קוד ההטמעה באתר.");
+        if (act === "rotate") return putBrand(card, (await brandsApi(`/${id}/rotate-key`, {})).brand, "המפתח הוחלף. לחיצה על המפתח תציג את החדש, ואותו שמים באתר.");
         if (act === "toggle") return putBrand(card, (await brandsApi("/" + id, { active: !b.active })).brand, b.active ? "המותג כובה." : "המותג הופעל.");
         if (act === "dashboard") {
           const sel = $("storeFilter");

@@ -146,3 +146,20 @@ test("a sign-in is told once, not on every repeated check, and a failure there n
   const later = w.me(YAIR, "s2"); assert.equal(await check(later), 200);
   assert.deepEqual([w.entered.length, w.entered[1], later.proven()], [2, [YAIR, false], true]);
 });
+
+test("a key opens only with a passkey check of its own: not on the sign-in, not twice on one answer", async () => {
+  const w = world(), m = w.me(), p = phone(); await w.join(m, p);
+  const open = async (who, body) => {
+    let on = 0; const res = { code: 200, set() {}, append() {}, status(c) { this.code = c; return this; }, json(b) { this.body = b; } };
+    await w.f.confirm(who.req(body), res, () => { on += 1; }); return on ? "open" : res.code;
+  };
+  assert.equal(await open(m, {}), 400);                                              // signed in a second ago, and still not enough
+  const { options } = await m.go("options"), response = p.sign(options);
+  assert.equal(await open(m, { response }), "open");
+  assert.equal(await open(m, { response }), 400);
+  const other = phone(), { options: o2 } = await m.go("options");
+  assert.equal(await open(m, { response: other.sign(o2) }), 400);                    // someone else's device
+  assert.equal(await open(m, { response: p.sign(o2, { flags: 0x01 }) }), 400);       // present, but no face or fingerprint
+  const noCookie = w.me(YAIR, "s1"), { options: o3 } = await noCookie.go("options");
+  assert.equal(await open(noCookie, { response: p.sign(o3) }), 403);
+});

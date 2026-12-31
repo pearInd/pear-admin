@@ -1543,6 +1543,8 @@ app.get("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, b
 app.post("/api/admin/brands", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.create);
 app.post("/api/admin/brands/:id", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.update);
 app.post("/api/admin/brands/:id/detect-color", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.detectColor);
+/* The one way a key leaves the server: each opening carries its own passkey check. */
+app.post("/api/admin/brands/:id/key", requireAdminAuth, requireSuperAdmin, brandsReady, rateLimit({ windowMs: 60_000, max: 20 }), secondFactor.confirm, brandAdmin.reveal);
 app.post("/api/admin/brands/:id/rotate-key", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.rotate);
 app.post("/api/admin/brands/:id/delete", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.remove);
 app.get("/api/admin/brands/:id/usage", requireAdminAuth, requireSuperAdmin, brandsReady, brandAdmin.usage);
