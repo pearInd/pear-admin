@@ -62,9 +62,9 @@ window.PearProfile = (root, { api, esc, skeleton, onName, push, widget }) => {
     const button = (label) => `<button type="button" class="g-btn" data-act="connect"${g.configured ? "" : " disabled"}>${G}<span>${label}</span></button>`;
     el.google.innerHTML = g.connected ? `
       <div><h2 class="card__title">Google מחובר</h2><p><bdi dir="ltr">${esc(g.email)}</bdi></p>
-        <p>פגישות ששולחים מהחשבון הזה נכנסות ליומן שלך, עם קישור Meet.</p>${text || ""}</div>
+        <p>פגישות ששולחים מהחשבון הזה נכנסות ליומן בשם PEAR ב-Google Calendar שלך, עם קישור Meet.</p>${text || ""}</div>
       <div class="me-google__do">${button("חיבור חשבון אחר")}<button type="button" class="dash-btn" data-act="disconnect">ניתוק</button></div>` : `
-      <div><h2 class="card__title">חיבור Google</h2><p>אישור אחד מחבר את החשבון, את היומן ואת קישורי ה-Meet לפגישות. אין גישה למיילים או לקבצים.</p>${text || ""}
+      <div><h2 class="card__title">חיבור Google</h2><p>אישור אחד יוצר בחשבון שלך יומן בשם PEAR, ואליו נכנסות הפגישות עם קישור Meet. אין גישה ליומנים האחרים שלך, למיילים או לקבצים.</p>${text || ""}
         ${g.configured ? "" : `<details class="me-setup"><summary>חסרה הגדרה חד-פעמית, לשני המנהלים יחד</summary><ol>
           <li>להפעיל את <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a>.</li>
           <li>ב-<a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Google Cloud</a> ליצור Client מסוג Web application, עם כתובת ההפניה: <bdi dir="ltr">${esc(g.redirect_uri)}</bdi></li>

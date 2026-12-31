@@ -1621,9 +1621,11 @@ const widget = createWidget({ getClient: () => appSupabase, owners: ADMIN_EMAILS
 app.get("/api/admin/widget", team, widget.show);
 app.post("/api/admin/widget", team, rateLimit({ windowMs: 60_000, max: 20 }), secondFactor.confirm, widget.connect);
 app.post("/api/admin/widget/off", team, widget.disconnect);
+app.post("/api/admin/widget/opened", team, widget.opened);
 const phone = [rateLimit({ windowMs: 60_000, max: 60 }), brandsReady, thenNext(widget.auth)];
 app.post("/api/widget/pair", rateLimit({ windowMs: 15 * 60_000, max: 20 }), brandsReady, widget.pair);
 app.get("/api/widget", phone, widget.data);
+app.post("/api/widget/open", phone, widget.open);
 app.post("/api/widget/task/:id", phone, thenNext(widget.onlyStatus), tasks.save);
 
 /* Authorization probe for the login screen. Sign-in itself is now plain
