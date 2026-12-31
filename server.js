@@ -31,6 +31,7 @@ import { createOutreachHandlers } from "./lib/outreach.js";
 import { createGoogle } from "./lib/google.js";
 import { createMeetingHandlers } from "./lib/meetings.js";
 import { createTaskHandlers } from "./lib/tasks.js";
+import { createSecondFactor } from "./lib/second-factor.js";
 import { authSupabase, appSupabase } from "./lib/supabase.js";
 import { parsePairs, resolveScope, deriveStoreName, effectiveStore } from "./lib/store-scope.js";
 import { summarizeSizeHesitation } from "./lib/size-hesitation.js";
@@ -611,6 +612,31 @@ function describeJwt(token) {
   }
 })();
 
+/* Sign-in mail. pear-ai.io is the domain verified for sending; the shared address behind it
+   reaches only the Resend account's own owner. */
+async function sendSecurityMail(to, subject, lines) {
+  if (!process.env.RESEND_API_KEY) throw new Error("RESEND_API_KEY not configured");
+  const e = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const html = `<div dir="rtl" style="font-family:sans-serif;max-width:440px;margin:0 auto;padding:32px;color:#111;line-height:1.6"><h2 style="margin:0 0 12px">PEAR Admin</h2>${lines.map((l) => l.code
+    ? `<div dir="ltr" style="background:#f4f4f1;border-radius:12px;padding:22px;text-align:center;font-size:30px;font-weight:700;letter-spacing:6px">${e(l.code)}</div>`
+    : `<p style="margin:14px 0">${e(l)}</p>`).join("")}</div>`;
+  let status = 0;
+  for (const from of [process.env.RESEND_FROM || "PEAR Admin <admin@pear-ai.io>", "PEAR Admin <onboarding@resend.dev>"]) {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST", signal: AbortSignal.timeout(10_000),
+      headers: { "Authorization": `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, subject, html }),
+    });
+    if (r.ok) return;
+    status = r.status;
+    if (status !== 403) break;                       // 403: this key may not send from that domain
+  }
+  throw new Error(`resend_${status}`);
+}
+const secondFactor = createSecondFactor({
+  getAuth: () => authSupabase, secret: process.env.SUPABASE_SERVICE_ROLE_KEY, sendMail: sendSecurityMail, adminEmails: ADMIN_EMAILS,
+});
+
 /* ── Admin auth middleware - verifies Supabase Auth JWT + admin allowlist ───────
    Two independent checks, both required:
      1. AUTHENTICATION - the Bearer token is a valid, unexpired Supabase Auth JWT
@@ -620,8 +646,12 @@ function describeJwt(token) {
         who signs up against it gets a valid JWT. Without the allowlist, "logged in"
         would equal "admin" and any member of the public could read all PII and wipe
         the sessions table.
+     3. SECOND FACTOR  - a super-admin must also have used a passkey in this session
+        (lib/second-factor.js). Email and password alone open nothing.
    On success the verified email is attached as req.adminEmail for audit logging. */
-async function requireAdminAuth(req, res, next) {
+function requireAdminAuth(req, res, next) { return adminAuth(true, req, res, next); }
+function requirePassword(req, res, next)  { return adminAuth(false, req, res, next); }   // the passkey steps alone: they are how the second check is earned
+async function adminAuth(secondCheck, req, res, next) {
   if (authUnavailable(res)) return;   // no auth client → can't verify → fail closed
   const auth  = req.headers.authorization || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -694,6 +724,11 @@ async function requireAdminAuth(req, res, next) {
       return res.status(403).json({ ok: false, error: "forbidden", message: "Not an admin account." });
     }
 
+    if (secondCheck && scope == null && !secondFactor.proven(req, user, token)) {
+      return res.status(403).json({ ok: false, error: "second_factor", message: "צריך לאמת עם פנים או טביעת אצבע." });
+    }
+    req.adminUser = user;
+    req.adminToken = token;
     req.adminEmail = email;
     req.storeScope = scope;
     if (scope) console.log(`[admin-auth] "${email}" scoped to store "${scope}"`);
@@ -1528,6 +1563,12 @@ app.post("/api/admin/tasks/:id/delete", superAdmin, tasks.remove);
    the Vercel project.
 
    Returns only the caller's own verified email — nothing they did not present. */
+const passkeyLimiter = rateLimit({ windowMs: 60_000, max: 30 });
+for (const [route, handler] of Object.entries({
+  state: secondFactor.state, options: secondFactor.options, verify: secondFactor.verify, code: secondFactor.sendCode,
+  "enroll/options": secondFactor.enrollOptions, enroll: secondFactor.enroll, devices: secondFactor.devices, remove: secondFactor.remove, reset: secondFactor.reset,
+})) app.post(`/api/admin/passkey/${route}`, passkeyLimiter, requirePassword, handler);
+
 app.get("/api/admin/whoami", authLimiter, requireAdminAuth, (req, res) => {
   // `store` is additive: null for a super-admin, the store name for a merchant.
   // The existing dashboard ignores unknown fields, so this changes no rendering —
@@ -2222,6 +2263,13 @@ app.get(["/fitting-room", "/fitting-room/"], (req, res) => {
 
 /* ── Static hosting ──────────────────────────────────────────────────────── */
 const uiRoot = __dirname;
+
+/* The deployment holds the server's own files beside the pages. They are no page's business. */
+app.use((req, res, next) => {
+  let p; try { p = path.posix.normalize("/" + decodeURIComponent(req.path).replace(/\\/g, "/")).toLowerCase(); } catch { return res.sendStatus(400); }
+  if (/^\/(server\.js|(lib|docs|test|scripts|scanner|node_modules)(\/|$)|(package|package-lock|vercel)\.json$)|\.(sql|md)$/.test(p)) return res.status(404).json({ error: "not_found" });
+  next();
+});
 
 /* serve-static for all assets (JS, CSS, images, fonts…) */
 app.use(express.static(uiRoot, { extensions: ["html"], index: false }));

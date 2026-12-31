@@ -1671,3 +1671,21 @@ html { transition: background .3s; } html:has(.sheet.is-open) { overflow: hidden
 
 /* reduced motion: also the pseudo-elements the older rule misses */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ── The second check at sign-in, and the security sheet ── */
+.pk-card { overflow: hidden; } .pk-card .login-brand { margin-bottom: 0; }
+.pk-body { min-height: 236px; display: grid; align-items: center; } .pk-wait { height: 200px; border-radius: 18px; }
+.pk-step { display: flex; flex-direction: column; gap: 16px; text-align: center; animation: viewIn .45s var(--pa-ease) both; }
+.pk-step h1 { margin: 0; font-size: 1.35rem; letter-spacing: -.01em; } .pk-step .login-hint { font-weight: 500; line-height: 1.55; } .pk-step .login-hint b { overflow-wrap: anywhere; }
+.pk-art { width: 72px; height: 72px; margin: 0 auto; fill: none; stroke: var(--pa-onyx); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: stroke .4s, transform .5s var(--pa-ease); }
+.pk-frame { stroke: var(--pa-pear); transform-origin: center; transition: transform .5s var(--pa-ease); }
+.is-checking .pk-frame { animation: pkLook 1.3s var(--pa-ease) infinite alternate; } @keyframes pkLook { to { transform: scale(.88); } }
+.is-passed .pk-art { stroke: var(--pa-pear); transform: scale(1.12); } .is-passed .pk-step { transition: opacity .25s .2s; opacity: 0; }
+.pk-form { display: flex; flex-direction: column; gap: 14px; }
+.pk-form input { min-height: 56px; border: 1px solid var(--pa-hair); border-radius: 18px; background: var(--pa-beige); color: var(--pa-onyx); font: 600 1.5rem var(--pa-mono); letter-spacing: .18em; text-align: center; outline: none; width: 100%; box-sizing: border-box; }
+.pk-form input:focus { border-color: var(--pa-pear); box-shadow: 0 0 0 4px var(--pear-ring); }
+.pk-help { color: var(--muted); font-size: .85rem; line-height: 1.6; } .pk-help summary { cursor: pointer; min-height: 44px; display: grid; place-items: center; font-weight: 600; } .pk-help p { margin: 0; }
+.pk-title { margin: 18px 0 8px; font-size: 1.05rem; }
+.pk-list { list-style: none; margin: 0 0 16px; padding: 0; } .pk-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--pa-hair); }
+.pk-list li > div { min-width: 0; } .pk-list b { display: block; } .pk-list span { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; } .pk-list .dash-btn { flex: none; min-height: 44px; }
+@media (prefers-reduced-motion: reduce) { .is-checking .pk-frame, .pk-step { animation: none; } }

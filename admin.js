@@ -301,6 +301,7 @@
             </select>
           </label>
           <button id="clearBtn"   class="dash-btn" type="button">מחיקת נתונים</button>
+          <button id="securityBtn" class="dash-btn" type="button" data-super hidden>אבטחה</button>
           <button id="logoutBtn"  class="dash-btn" type="button">יציאה</button>
         </div>
         <button id="refreshBtn" class="dash-btn" type="button">
@@ -498,6 +499,7 @@
     <!-- Outside the shell, which goes inert while one of these is open. -->
     <div class="sheet-back" id="sheetBack"></div>
     <section class="sheet sheet--detail" id="detailSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
+    <section class="sheet sheet--detail" id="securitySheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--detail" id="taskSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--create" id="createSheet" role="dialog" aria-label="יצירה" dir="rtl" tabindex="-1" inert>
       <div class="sheet__scroll">
@@ -533,6 +535,8 @@
      a completed reset changed a credential this form never consulted. */
   function showLogin() {
     shownFor = null;
+    dashboardNo += 1;
+    checkedUntil("", null);
     cacheClear();
     document.getElementById("app").innerHTML = loginMarkup();
 
@@ -697,6 +701,13 @@
           }
         }
 
+        const refused = resp.ok ? null : await resp.clone().json().catch(() => null);
+        if (refused?.error === "second_factor") {
+          // The password is right and the account is an admin's. showDashboard asks for the passkey.
+          signInProbeInProgress = false;
+          showDashboard(token, email);
+          return;
+        }
         if (!resp.ok) {
           const body = await resp.json().catch(() => ({}));
           console.error("[auth] authorization probe rejected", {
@@ -1049,9 +1060,34 @@
   /* store === null is the super-admin marker (server: req.storeScope). */
   const roleOf = (info) => ({ super: Boolean(info && info.ok && info.store == null), store: typeof info?.store === "string" ? info.store : "" });
 
+  /* When this browser's last passkey check runs out. Only a hint for what to draw first:
+     the server checks its own signed cookie on every request. */
+  const CHECKED = "pear_admin_checked";
+  function checkedUntil(email, until) {
+    try {
+      if (until === undefined) { const c = JSON.parse(localStorage.getItem(CHECKED)); return c?.email === email && c.until > Date.now(); }
+      until ? localStorage.setItem(CHECKED, JSON.stringify({ email, until })) : localStorage.removeItem(CHECKED);
+    } catch { /* private mode: the check is asked of the server on every load */ }
+    return false;
+  }
+  const leave = async () => { await adminSupabase.auth.signOut(); showLogin(); };
+  const freshToken = async (fallback) => (await adminSupabase.auth.getSession()).data.session?.access_token || fallback;
+
   function showDashboard(accessToken, email) {
     if (shownFor === email) return;
+    if (checkedUntil(email)) openDashboard(accessToken, email); else showGate(accessToken, email);
+  }
+  function showGate(accessToken, email) {
     shownFor = email;
+    checkedUntil(email, null);
+    PearPasskey.gate({
+      root: document.getElementById("app"), token: () => freshToken(accessToken), email, onLeave: leave,
+      onPass(until) { if (until) checkedUntil(email, until); openDashboard(accessToken, email); },
+    });
+  }
+  let dashboardNo = 0;
+  function openDashboard(accessToken, email) {
+    shownFor = email; dashboardNo += 1;
     cacheClear(CACHE + email + ":");
     document.getElementById("app").innerHTML = shellMarkup();
     startDashboard(accessToken, email);
@@ -1083,18 +1119,24 @@
       return session?.access_token || accessToken;
     }
 
+    const mine = dashboardNo;                    // this page, not a later one for the same person
     async function signedOut() {
-      if (shownFor !== email) return;            // several requests fail together; the login form opens once
+      if (shownFor !== email || mine !== dashboardNo) return;            // several requests fail together; the login form opens once
       await adminSupabase.auth.signOut();
       showLogin();
     }
 
     async function authedFetch(url, opts = {}) {
       const tk = await currentToken();
-      return fetch(url, {
+      const res = await fetch(url, {
         ...opts,
         headers: { ...(opts.headers || {}), "Authorization": `Bearer ${tk}` },
       });
+      if (res.status === 403 && (await res.clone().json().catch(() => null))?.error === "second_factor") {
+        if (shownFor === email && mine === dashboardNo) { dashboardNo += 1; showGate(accessToken, email); }   // the day's check ran out
+        return new Promise(() => {});              // this page is gone; nobody is left to hear the answer
+      }
+      return res;
     }
 
     /* ── Store filter (super-admins only) ───────────────────────────────────
@@ -1578,7 +1620,7 @@
     const roomContext = {
       api: adminApi, esc, skeleton,
       get: (name) => cacheGet(cacheKey(name)), put: (name, v) => cachePut(cacheKey(name), v),
-      isOpen: (name) => shownFor === email && currentView === name,
+      isOpen: (name) => shownFor === email && mine === dashboardNo && currentView === name,
     };
     /* ── Sheets over the page: one meeting, and the "+" panel ── */
     const fab = $("fab"), back = $("sheetBack"), shell = document.querySelector(".app-shell");
@@ -1630,6 +1672,9 @@
     fab.addEventListener("click", () => openSheet === createSheet ? createSheet.close() : openCreate(VIEWS[currentView].create));
     back.addEventListener("click", () => openSheet?.close());
     document.onkeydown = (e) => { if (e.key === "Escape" && openSheet) openSheet.close(); };
+
+    const security = PearPasskey.room({ sheet: makeSheet($("securitySheet")), token: currentToken, esc, nameOf: (e) => e.split("@")[0] });
+    $("securityBtn").addEventListener("click", () => security.open());
 
     const tasksRoom = window.PearTasks?.($("viewTasks"), { ...roomContext, form: $("createTask"), sheet: makeSheet($("taskSheet")), closeCreate: () => createSheet.close() });
     const rooms = {
