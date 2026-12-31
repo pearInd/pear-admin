@@ -295,13 +295,13 @@ window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, 
     const made = new Date(t.created_at).toLocaleDateString("he-IL", { day: "numeric", month: "long", timeZone: "Asia/Jerusalem" });
     sheet.body.innerHTML = `
       <header class="sheet__head"><div><h2>משימה</h2><p>${t.created_by ? `נוספה על ידי ${esc(nameOf(t.created_by))}, ` : "נוספה ב-"}${made}</p></div>
-        <button type="button" class="sheet__close" data-do="close" aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+        <div class="sheet__acts"><button type="button" class="dash-btn sheet__bin" data-do="delete" aria-label="מחיקת המשימה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.3 11v5M13.7 11v5"/></svg><span>מחיקה</span></button>
+        <button type="button" class="sheet__close" data-do="close" aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
       <div class="sheet__scroll"><p class="meet__hint" role="status" data-saved>השינויים נשמרים לבד.</p>
         <div class="finish" data-finish inert><div>${composer("finish", "מה בוצע? (תיאור, צילום מסך או שניהם)", "מה עשית, ואיפה רואים את זה", "סיום המשימה")}</div></div>
         <div data-fields>${fieldsHTML(t)}</div><div class="take" data-take>${takeHTML(t)}</div>
         <div class="detail__part"><h3>הערות</h3><ul class="saids" data-notes>${skeleton.blocks(1, "sk-item")}</ul>
-          ${composer("say", "הערה חדשה", "מי שמנהל את האדמין ומי שאחראי על המשימה רואים את זה", "שליחה")}</div>
-        <div class="detail__part"><button class="dash-btn" type="button" data-do="delete">מחיקת המשימה</button></div></div>`;
+          ${composer("say", "הערה חדשה", "מי שמנהל את האדמין ומי שאחראי על המשימה רואים את זה", "שליחה")}</div></div>`;
     sheet.open("משימה: " + t.title);
     sheet.body.querySelectorAll("textarea").forEach(grow);
     if (finish) askProof(true);
@@ -357,11 +357,12 @@ window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, 
       btn.disabled = false; btn.classList.remove("is-busy");
       return;
     }
-    if (!confirm("למחוק את המשימה? אי אפשר לשחזר אותה.")) return;
+    if (!confirm(`למחוק את המשימה "${shownTask.title}"?\n\nגם ההערות וצילומי המסך שלה יימחקו, ואי אפשר לשחזר.`)) return;
     btn.disabled = true;
     try {
       clearTimeout(timer); pending = {}; await saving.catch(() => {}); pending = {};
       const t = shownTask; await api(`/tasks/${t.id}/delete`, {});
+      shots = {}; sheet.body.querySelectorAll("[data-words]").forEach((w) => { w.value = ""; });   // nothing left to ask about on the way out
       await sheet.close(); took(t, true);
     } catch (err) { status(err.message, true); btn.disabled = false; }
   });

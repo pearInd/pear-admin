@@ -1757,3 +1757,8 @@ html { transition: background .3s; } html:has(.sheet.is-open) { overflow: hidden
   .person { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .person { animation: none; } }
+
+/* ── deleting a meeting or a task, from the top of its sheet ── */
+.sheet__acts { flex: none; display: flex; align-items: center; gap: 8px; }
+.sheet__acts .sheet__bin { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0; padding: 0 14px; color: #A8322A; }
+.sheet__bin svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

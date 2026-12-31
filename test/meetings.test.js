@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanMeeting, cleanNotes, createMeetingHandlers, eventFor, fromLocal, icsFor, mailFor, siteFacts, toLocal, writeInvite } from "../lib/meetings.js";
 import { PREP, readSite, writePrep } from "../lib/prep.js";
-import { GoogleError, readState, seal, signState, unseal } from "../lib/google.js";
+import { createGoogle, GoogleError, readState, seal, signState, unseal } from "../lib/google.js";
 
 const NOW = Date.parse("2026-12-30T12:00:00Z"), silent = { log() {}, error() {} };
 const form = { brand_name: "FOX", site_domain: "https://www.fox.co.il/a", contact_name: "Dana", contact_email: "Dana@fox.co.il",
@@ -189,4 +189,34 @@ test("preparation: the model's words, the code's platform; without a model or a 
   const blind = await writePrep({ ...m, site_domain: null }, web());
   assert.equal(blind.site, false);
   assert.ok(PREP.every((k) => blind[k]));
+});
+
+test("delete: the calendar event goes first; when Google fails the meeting stays, unless it is dropped here only", async () => {
+  const del = async (row, google, { body = {}, person, me = "a" } = {}) => {
+    let gone = false, status = 200;
+    const from = () => { let drop = false; const tests = [];
+      const q = { select: () => q, delete: () => (drop = true, q), eq: (k, v) => (tests.push(() => row[k] === v), q),
+        then: (ok) => { const hit = !gone && tests.every((t) => t()); if (hit && drop) gone = true; return Promise.resolve({ data: hit ? [{ ...row }] : [], error: null }).then(ok); } };
+      return q; };
+    const h = createMeetingHandlers({ getClient: () => ({ from }), google: { accessToken: async (who) => who, ...google }, now: () => NOW, log: silent, env: {} });
+    await h.remove({ params: { id: row.id }, adminEmail: me, person, body }, { set() {}, status(c) { status = c; return this; }, json() {} });
+    return [status, gone];
+  };
+  const sent = { ...stored(), status: "sent", calendar_of: "b", created_by: "b" }, asked = [];
+  assert.deepEqual(await del(sent, { deleteEvent: async (...a) => asked.push(a) }), [200, true]);
+  assert.deepEqual(asked, [["b", "10fc3fff37b4420689d5b48b3a19522a"]]);
+  const down = { deleteEvent: async () => { throw new GoogleError("no", 500); } };
+  assert.deepEqual(await del(sent, down), [502, false]);
+  assert.deepEqual(await del(sent, { deleteEvent: never }, { body: { keep_event: true } }), [200, true]);
+  assert.deepEqual(await del(stored(), { deleteEvent: never }), [200, true]);
+  assert.deepEqual(await del({ ...sent, status: "sending" }, { deleteEvent: never }), [409, false]);
+  assert.deepEqual(await del(sent, { deleteEvent: never }, { person: { email: "a" } }), [403, false]);
+  assert.deepEqual(await del({ ...stored(), created_by: "a" }, {}, { person: { email: "a" } }), [200, true]);
+});
+
+test("deleting an event writes to nobody, and one already gone is fine", async () => {
+  const calls = [], answer = (status) => createGoogle({ getClient: () => null, env: {}, fetchImpl: async (u, o) => { calls.push([o.method, String(u)]); return new Response(status === 204 ? null : "{}", { status }); } });
+  await answer(204).deleteEvent("t", "x"); await answer(410).deleteEvent("t", "x");
+  assert.match(calls[0].join(" "), /^DELETE .*\/events\/x\?sendUpdates=none$/);
+  await assert.rejects(answer(500).deleteEvent("t", "x"), GoogleError);
 });

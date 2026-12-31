@@ -242,7 +242,8 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, go, pr
     return `
       <header class="sheet__head">
         <div><h2><bdi>${esc(m.brand_name)}</bdi></h2><p>${dayName(m.date)} בשעה ${esc(m.time)}, ${m.duration_min} דקות</p></div>
-        <button type="button" class="sheet__close" data-do="close" aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <div class="sheet__acts"><button type="button" class="dash-btn sheet__bin" data-do="delete" aria-label="מחיקת הפגישה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.3 11v5M13.7 11v5"/></svg><span>מחיקה</span></button>
+        <button type="button" class="sheet__close" data-do="close" aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       </header>
       <div class="sheet__scroll">
         <div class="detail__top">${statusPill(m)}<span class="meet__hint" role="status" data-saved>${esc(message || "")}</span></div>
@@ -256,7 +257,6 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, go, pr
           ${m.meet_link && m.status === "sent" ? link(m.meet_link, "כניסה ל-Meet", !isPast(m)) : ""}
           ${m.event_link && m.status !== "cancelled" ? link(m.event_link, "ביומן Google") : ""}
           ${open ? `<button class="dash-btn is-primary" type="button" data-do="edit">עריכה ושליחה</button>` : ""}
-          ${m.status === "draft" ? `<button class="dash-btn" type="button" data-do="delete">מחיקת הטיוטה</button>` : ""}
         </div>
         <section class="detail__part">
           <label class="note"><span>סוג הפגישה</span><select data-note="meeting_type"></select></label>
@@ -343,10 +343,17 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, go, pr
     close: () => sheet.close(),
     async edit() { const m = shown; if (await sheet.close()) { edit(data.meetings.find((x) => x.id === m.id)); compose(); } },
     async delete() {
-      if (!confirm("למחוק את הטיוטה?")) return;
-      const { id } = shown;
-      await api(`/meetings/${id}/delete`, {});
-      pending = {}; if (editing === id) edit(null);
+      const m = shown, { id } = m, booked = m.calendar_of && m.status !== "cancelled";
+      if (!confirm([`למחוק את הפגישה עם ${m.brand_name}?`, "",
+        booked ? "היא תימחק גם מיומן Google, יחד עם ההערות וההכנה. אי אפשר לשחזר." : "ההערות וההכנה שלה יימחקו איתה. אי אפשר לשחזר.",
+        ...(m.sent_at && !isPast(m) ? ["", `ההזמנה כבר נשלחה, ולא יוצאת הודעת ביטול. כדאי לעדכן את ${m.contact_name}.`] : [])].join("\n"))) return;
+      clearTimeout(timer); pending = {}; await saving.catch(() => {}); pending = {};
+      try { await api(`/meetings/${id}/delete`, {}); }
+      catch (err) {
+        if (err.data?.error !== "calendar_failed" || !confirm(`${err.message}\n\nלמחוק רק מהאדמין? האירוע יישאר ביומן Google, ואפשר למחוק אותו שם.`)) throw err;
+        await api(`/meetings/${id}/delete`, { keep_event: true });
+      }
+      if (editing === id) edit(null);
       await sheet.close(); await load();
     },
     async prep() {
