@@ -502,6 +502,7 @@
     <!-- Outside the shell, which goes inert while one of these is open. -->
     <div class="sheet-back" id="sheetBack"></div>
     <section class="sheet sheet--detail" id="detailSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
+    <section class="sheet sheet--ask" id="keyAskSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--detail" id="securitySheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--detail" id="taskSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--create" id="createSheet" role="dialog" aria-label="יצירה" dir="rtl" tabindex="-1" inert>
@@ -1813,19 +1814,45 @@
       const card = cardOf(id), b = brands.find((x) => x.id === id);
       if (card && b) { card.querySelector(".key-box").innerHTML = lockedHTML(b); card.classList.remove("is-shown"); }
     }
-    async function revealKey(card, b) {
+    /* The device is asked only after our own card has said what for, and its button was pressed. */
+    const askSheet = makeSheet($("keyAskSheet"));
+    function askHTML(b) {
+      return `<div class="ask" data-ask>
+          <div class="ask__art" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M6 18V12a6 6 0 0 1 6-6h6M46 6h6a6 6 0 0 1 6 6v6M58 46v6a6 6 0 0 1-6 6h-6M18 58h-6a6 6 0 0 1-6-6v-6"/></svg><img src="pear-logo.png" alt=""><svg class="ask__tick" viewBox="0 0 64 64"><path d="M20 33l8.5 8.5L45 24"/></svg></div>
+          <h2><bdi>PEAR Admin</bdi> רוצה להשתמש בפסקי שלך</h2>
+          <p>כדי לפתוח את המפתח של <b dir="auto">${esc(b.name)}</b></p>
+          <p class="ask__note" role="status"></p>
+          <button type="button" class="dash-btn is-primary ask__go" data-ask-go>פתיחה עם פסקי</button>
+          <button type="button" class="ask__no" data-ask-no>ביטול</button></div>`;
+    }
+    function revealKey(card, b) {
       hideKey(); openRow(card, true);
-      const box = card.querySelector(".key-box"), note = () => box.querySelector(".key-box__note");
-      if (card.classList.contains("is-asking")) return;
-      card.classList.add("is-asking"); note().classList.remove("is-bad"); note().textContent = "ממתין לאימות במכשיר…";
-      try {
-        const { public_key: key } = await brandsApi(`/${b.id}/key`, { response: await passkey.answer() });
-        if (card.isConnected && card.classList.contains("is-open")) {
+      passkey.prepare();
+      askSheet.body.innerHTML = askHTML(b); askSheet.open(`אימות לפתיחת המפתח של ${b.name}`);
+      const root = askSheet.body.firstElementChild, go = root.querySelector("[data-ask-go]"), note = root.querySelector(".ask__note");
+      const here = () => root.isConnected && openSheet === askSheet;      // cancelled meanwhile: the answer is dropped
+      go.focus({ preventScroll: true });
+      root.querySelector("[data-ask-no]").onclick = () => askSheet.close();
+      go.onclick = async () => {
+        go.disabled = true; note.classList.remove("is-bad"); note.textContent = "ממתין לאימות במכשיר…"; root.classList.add("is-checking");
+        try {
+          const { public_key: key } = await brandsApi(`/${b.id}/key`, { response: await passkey.answer() });
+          if (!here()) return;
+          root.classList.replace("is-checking", "is-passed"); note.textContent = "אומת";
+          await new Promise((r) => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 650));
+          if (!here()) return;
+          askSheet.drop();
+          const row = cardOf(b.id);
+          if (!row?.classList.contains("is-open") || document.hidden) return;
           shown = { id: b.id, key, timer: setTimeout(hideKey, SHOW_MS) };
-          box.innerHTML = openedHTML(key); card.classList.add("is-shown");
+          const box = row.querySelector(".key-box");
+          box.innerHTML = openedHTML(key); row.classList.add("is-shown"); box.querySelector("button").focus({ preventScroll: true });
+        } catch (err) {
+          if (!here()) return;
+          root.classList.remove("is-checking"); note.textContent = passkey.why(err); note.classList.add("is-bad");
+          go.disabled = false; go.textContent = "ניסיון נוסף"; passkey.prepare();
         }
-      } catch (err) { if (note()) { note().textContent = passkey.why(err); note().classList.add("is-bad"); } }
-      card.classList.remove("is-asking");
+      };
     }
     document.addEventListener("visibilitychange", () => { if (document.hidden) hideKey(); });
 
@@ -1945,7 +1972,7 @@
           card = document.createElement("section");
           card.className = "key-row"; card.dataset.id = b.id;
           root.insertBefore(card, root.children[i] || null);
-        } else if (drawn[b.id] === sig || card.querySelector(".brand-settings[open], .brand-usage:not([hidden])") || shown?.id === b.id || card.classList.contains("is-asking")) return;
+        } else if (drawn[b.id] === sig || card.querySelector(".brand-settings[open], .brand-usage:not([hidden])") || shown?.id === b.id) return;
         drawn[b.id] = sig;
         card.innerHTML = brandCardHTML(b); setFold(card);
         if (card.classList.contains("is-open")) fillBrandStats(card);
