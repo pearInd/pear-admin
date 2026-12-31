@@ -207,6 +207,9 @@ test("delete: the calendar event goes first; when Google fails the meeting stays
   assert.deepEqual(asked, [["b", "10fc3fff37b4420689d5b48b3a19522a"]]);
   const down = { deleteEvent: async () => { throw new GoogleError("no", 500); } };
   assert.deepEqual(await del(sent, down), [502, false]);
+  const elsewhere = { deleteEvent: async () => false };                    // it was made in the main calendar
+  assert.deepEqual(await del({ ...sent, event_link: "https://c" }, elsewhere), [502, false]);
+  assert.deepEqual(await del({ ...sent, event_link: null }, elsewhere), [200, true]);
   assert.deepEqual(await del(sent, { deleteEvent: never }, { body: { keep_event: true } }), [200, true]);
   assert.deepEqual(await del(stored(), { deleteEvent: never }), [200, true]);
   assert.deepEqual(await del({ ...sent, status: "sending" }, { deleteEvent: never }), [409, false]);
@@ -215,8 +218,8 @@ test("delete: the calendar event goes first; when Google fails the meeting stays
 });
 
 test("deleting an event writes to nobody, and one already gone is fine", async () => {
-  const calls = [], answer = (status) => createGoogle({ getClient: () => null, env: {}, fetchImpl: async (u, o) => { calls.push([o.method, String(u)]); return new Response(status === 204 ? null : "{}", { status }); } });
-  await answer(204).deleteEvent("t", "x"); await answer(410).deleteEvent("t", "x");
+  const T = { token: "t", calendar: "primary" }, calls = [], answer = (status) => createGoogle({ getClient: () => null, env: {}, fetchImpl: async (u, o) => { calls.push([o.method, String(u)]); return new Response(status === 204 ? null : "{}", { status }); } });
+  await answer(204).deleteEvent(T, "x"); await answer(410).deleteEvent(T, "x");
   assert.match(calls[0].join(" "), /^DELETE .*\/events\/x\?sendUpdates=none$/);
-  await assert.rejects(answer(500).deleteEvent("t", "x"), GoogleError);
+  await assert.rejects(answer(500).deleteEvent(T, "x"), GoogleError);
 });
