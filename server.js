@@ -1506,6 +1506,7 @@ app.get("/api/admin/google/callback", authLimiter, brandsReady, meetings.googleC
 /* Tasks and the personal home page (lib/tasks.js). Super-admin only. */
 const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS });
 app.get("/api/admin/home", superAdmin, tasks.home);
+app.get("/api/admin/home/insights", superAdmin, tasks.insights);
 app.post("/api/admin/home/name", superAdmin, tasks.rename);
 app.get("/api/admin/tasks", superAdmin, tasks.list);
 app.post("/api/admin/tasks", superAdmin, tasks.save);

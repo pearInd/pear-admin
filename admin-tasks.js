@@ -272,7 +272,7 @@ window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, 
 
 /* ── The home page: whoever is signed in sees their own tasks ─────────────── */
 window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
-  const TOP = 6;
+  const TOP = 6, PERIODS = { 7: "7 ימים", 30: "30 יום", all: "מההתחלה" };
   const tz = { timeZone: "Asia/Jerusalem" };
   const num = (n) => Number(n || 0).toLocaleString("en-US");
   root.innerHTML = `
@@ -285,9 +285,15 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
       </section>
       <div class="home-side">
         <section class="card next" data-el="next">${skeleton.blocks(1, "sk-next")}</section>
-        <section class="card"><h2 class="card__title">במספרים</h2><div class="home-stats" data-el="stats">${skeleton.blocks(4, "sk-tile")}</div></section>
+        <section class="card"><h2 class="card__title">העבודה שלנו</h2><div class="home-stats" data-el="stats">${skeleton.blocks(4, "sk-tile")}</div></section>
       </div>
-    </div>`;
+    </div>
+    <section class="card insights">
+      <div class="agenda__head"><h2 class="card__title">האנליטיקות</h2>
+        <div class="chips" role="group" aria-label="תקופה">${Object.entries(PERIODS).map(([k, l]) => `<button type="button" class="chip" data-period="${k}">${l}</button>`).join("")}</div></div>
+      <p class="is-bad" role="alert" data-el="insightsError" hidden></p>
+      <div data-el="insights">${skeleton.blocks(1, "sk-insights")}</div>
+    </section>`;
   const el = Object.fromEntries([...root.querySelectorAll("[data-el]")].map((e) => [e.dataset.el, e]));
   const seen = {};
   const draw = (name, html) => { if (seen[name] !== html) { seen[name] = html; el[name].innerHTML = html; } };
@@ -318,16 +324,64 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
       <div class="next__do">${m.meet_link && m.status === "sent" ? `<a class="dash-btn is-primary" href="${esc(m.meet_link)}" target="_blank" rel="noopener">כניסה ל-Meet</a>` : ""}
         <button class="dash-btn" type="button" data-meeting="${esc(m.id)}">פרטים והכנה</button></div>`;
   }
+  const tile = (n, label, note, to) => `<button type="button" class="home-stat" data-go="${to}"><b>${n}</b><span>${label}</span><small>${note}</small></button>`;
   function stats() {
-    const tile = (n, label, note, to) => `<button type="button" class="home-stat" data-go="${to}"><b>${n}</b><span>${label}</span><small>${note}</small></button>`;
     const mine = tasks.mine(), week = Date.now() - 7 * 86_400_000, s = data.stats.value;
     const done = mine.filter((t) => t.status === "done" && Date.parse(t.done_at) > week).length, stuck = mine.filter((t) => t.status === "stuck").length;
-    const change = s && (s.before ? `${s.week >= s.before ? "+" : "−"}${Math.abs(Math.round((s.week / s.before - 1) * 100))}% מהשבוע הקודם` : "אין נתון מהשבוע הקודם");
     return [
       ...(data.tasks.error ? [] : [tile(done, "משימות שגמרתי", "ב-7 ימים", "done"), tile(stuck, "משימות שנתקעו", "מהמשימות שלי", "stuck")]),
-      ...(s ? [tile(num(s.week), "מדידות ב-7 ימים", change, "overview")] : []),
-      ...(s && s.replies != null ? [tile(num(s.replies), "ענו באאוטריץ׳", s.accepted == null ? "" : `${num(s.accepted)} אישרו, מתחילת הפעילות`, "outreach")] : []),
+      ...(s ? [tile(num(s.accepted), "אישרו באאוטריץ׳", "מתחילת הפעילות", "outreach"), tile(num(s.replies), "ענו באאוטריץ׳", "מתחילת הפעילות", "outreach")] : []),
     ].join("") || `<p class="empty">${esc(data.stats.error || "")}</p>`;
+  }
+
+  /* ── the analytics ── */
+  let ins = null, period = PERIODS[get("home-period")] ? get("home-period") : "30";
+  const pct = (n, of) => of ? Math.round((n / of) * 100) : 0;
+  const slot = (at, o) => new Intl.DateTimeFormat("he-IL", { timeZone: "UTC", ...o }).format(Date.parse(at.length === 7 ? at + "-01" : at));
+  function bars(rows, empty) {
+    const max = Math.max(1, ...rows.map((r) => r.n));
+    return rows.length ? `<ol class="rank">${rows.map((r) => `<li><span><bdi>${esc(r.name)}</bdi><b>${num(r.n)}</b></span><i style="--v:${r.n / max}"></i></li>`).join("")}</ol>` : `<p class="empty">${empty}</p>`;
+  }
+  function insightsHTML(p) {
+    if (!p.sessions && !p.keys?.some((k) => k.n)) return `<p class="empty">אין מדידות בתקופה הזאת.</p>`;
+    const diff = p.before ? Math.round((p.sessions / p.before - 1) * 100) : null, max = Math.max(1, ...p.series.map((d) => d.n));
+    const months = period === "all", label = (d) => slot(d.at, months ? { month: "short", year: "2-digit" } : { day: "numeric", month: "numeric" });
+    const g = p.gender, known = g.male + g.female, ends = [p.series[0], p.series.at(-1)];
+    const keys = p.keys?.slice(0, 4), late = ins.keysSince && (months || p.series[0].at < ins.keysSince);
+    return `
+      <div class="ins-lead">
+        <div><b>${num(p.sessions)}</b><span>מדידות</span>
+          <p>${diff == null ? "" : `${diff >= 0 ? "עלייה" : "ירידה"} של ${Math.abs(diff)}% מהתקופה הקודמת. `}היום: ${num(ins.today)}</p></div>
+        <figure><div class="ins-bars" dir="ltr" role="img" aria-label="${months ? "מדידות בכל חודש" : "מדידות בכל יום"}: ${p.series.map((d) => `${label(d)} ${d.n}`).join(", ")}">
+          ${p.series.map((d) => `<i title="${label(d)}: ${num(d.n)}" style="--v:${d.n / max}"></i>`).join("")}</div>
+          <figcaption dir="ltr"><span>${label(ends[0])}</span>${ends[0] === ends[1] ? "" : `<span>${label(ends[1])}</span>`}</figcaption></figure>
+      </div>
+      <div class="home-stats ins-tiles">
+        ${tile(num(p.people), "משתמשים שונים", p.fresh == null ? (p.anonymous ? `ועוד ${num(p.anonymous)} מדידות בלי זיהוי` : "שמדדו לפחות פעם אחת") : `${num(p.fresh)} מהם חדשים`, "analytics")}
+        ${tile(pct(p.again, p.people) + "%", "מדדו יותר מפעם אחת", `${num(p.again)} מתוך ${num(p.people)}`, "analytics")}
+        ${p.carts == null ? "" : tile(num(p.carts), "הוספות לסל", "מתוך חדר המדידה", "overview")}
+        ${p.sizes[0] ? tile(`<bdi>${esc(p.sizes[0].name)}</bdi>`, "המידה הנפוצה", `ב-${pct(p.sizes[0].n, p.sessions)}% מהמדידות`, "analytics") : ""}
+      </div>
+      <div class="ins-parts">
+        <div><h3>גברים ונשים</h3>${known ? `
+          <div class="ins-split" aria-hidden="true">${g.female ? `<i style="flex-grow:${g.female}"></i>` : ""}${g.male ? `<i class="is-male" style="flex-grow:${g.male}"></i>` : ""}</div>
+          <p class="ins-key"><span><i></i>נשים <b>${pct(g.female, known)}%</b> (${num(g.female)})</span><span><i class="is-male"></i>גברים <b>${100 - pct(g.female, known)}%</b> (${num(g.male)})</span></p>` : `<p class="empty">אף אחד לא ציין מין.</p>`}
+          ${g.unknown ? `<small>${num(g.unknown)} משתמשים לא ציינו, והם לא נכללים באחוזים.</small>` : ""}</div>
+        <div><h3>המפתחות הכי בשימוש</h3>${keys ? bars(keys, "אין עדיין מפתחות.") : `<p class="empty">לא נטען.</p>`}
+          ${keys?.length && late ? `<small>הספירה לפי מפתח התחילה ב-${slot(ins.keysSince, { day: "numeric", month: "numeric", year: "numeric" })}.</small>` : ""}</div>
+        <div><h3>הבגדים הכי נמדדים</h3>${bars(p.garments, "אין שמות בגדים בתקופה הזאת.")}</div>
+      </div>`;
+  }
+  function renderInsights() {
+    root.querySelectorAll("[data-period]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.period === period));
+    if (ins) draw("insights", insightsHTML(ins.periods[period]));
+  }
+  async function loadInsights() {
+    let bad = "";
+    try { ins = await api("/home/insights?_=" + Date.now()); put("home-insights", ins); }
+    catch (err) { bad = err.message; if (!ins) draw("insights", ""); }
+    el.insightsError.textContent = bad; el.insightsError.hidden = !bad;
+    renderInsights();
   }
   function render() {
     if (!data) return;
@@ -346,10 +400,14 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
     try { const d = await api("/home?_=" + Date.now()); fail(""); take(d); put("home", d); }
     catch (err) { fail(err.message); if (!data) for (const k of ["hello", "tasks", "next", "stats"]) { delete seen[k]; draw(k, k === "next" ? `<h2>הפגישה הקרובה</h2><p>לא נטען.</p>` : ""); } }
   }
+  const reload = () => Promise.all([load(), loadInsights()]);
   tasks.onChange(render);
   tasks.bindRows(el.tasks, fail);
+  renderInsights();
 
   root.addEventListener("click", async (e) => {
+    const pick = e.target.closest("[data-period]")?.dataset.period;
+    if (pick) { period = pick; put("home-period", pick); return renderInsights(); }
     const to = e.target.closest("[data-go]")?.dataset.go, meeting = e.target.closest("[data-meeting]")?.dataset.meeting;
     if (meeting) return go("meetings", meeting);
     if (to === "mine" || to === "done" || to === "stuck") { tasks.setFilter({ who: tasks.ME, topic: "", due: "", text: "", status: to === "mine" ? "open" : to }); return go("tasks"); }
@@ -360,5 +418,9 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
     try { await api("/home/name", { name }); await load(); } catch (err) { fail(err.message); }
   });
 
-  return { refresh: load, show() { const kept = !data && get("home"); if (kept) take(kept); else render(); load(); } };
+  return { refresh: reload, show() {
+    const kept = !data && get("home"); if (kept) take(kept); else render();
+    if (!ins && (ins = get("home-insights") || null)) renderInsights();
+    reload();
+  } };
 };

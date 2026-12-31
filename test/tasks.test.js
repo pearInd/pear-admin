@@ -45,11 +45,11 @@ test("the home page: a missing tasks table does not hide the meeting or the numb
     if (table === "meetings") return { data: [
       { id: "over", starts_at: "2026-12-31T07:00:00Z", duration_min: 30 },
       { id: "on now", starts_at: "2026-12-31T07:45:00Z", duration_min: 30 }] };
-    return { count: calls.some(([k]) => k === "lt") ? 4 : 9 };
+    return { count: calls.some(([, c]) => c === "replied_at") ? 4 : 9 };
   });
   const { body } = await call(make(db).home, {});
   assert.match(body.tasks.error, /v21/);
-  assert.deepEqual([body.name, body.meeting.value.id, body.meeting.value.time, body.stats.value.week, body.stats.value.before], ["יאיר", "on now", "09:45", 9, 4]);
+  assert.deepEqual([body.name, body.meeting.value.id, body.meeting.value.time, body.stats.value.accepted, body.stats.value.replies], ["יאיר", "on now", "09:45", 9, 4]);
 });
 
 test("names: the chosen one, else from the address; renaming touches only the caller", async () => {
