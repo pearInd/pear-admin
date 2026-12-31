@@ -1773,3 +1773,12 @@ html { transition: background .3s; } html:has(.sheet.is-open) { overflow: hidden
 .push p { margin: 0; line-height: 1.55; color: var(--muted); } .push .ask__steps { max-width: 460px; }
 .push__kinds { display: grid; gap: 4px; } .push .switch { margin: 0; min-height: 56px; } .push .switch input { flex: none; } .push .switch small { display: block; font-size: .86rem; font-weight: 400; color: var(--muted); }
 .push__do { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; } .push .push__say { margin-top: 12px; } .push .push__say:empty { display: none; } .push .push__say.is-bad { color: #A8322A; }
+
+/* ── iPhone widgets in the personal page ── */
+.push p a { color: var(--pa-onyx); font-weight: 600; text-underline-offset: 3px; }
+.push p + p { margin-top: 10px; }
+.phones { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.phones li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 8px 14px; border-radius: 14px; background: var(--pa-beige); }
+.phones span { min-width: 0; overflow-wrap: anywhere; } .phones small { display: block; font-size: .86rem; color: var(--muted); }
+.ask--widget .ask__steps { margin-top: 14px; } .ask--widget .ask__steps li > div { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; line-height: 1.4; }
+.ask--widget .ask__steps .dash-btn { flex: none; min-width: 92px; justify-content: center; text-decoration: none; }

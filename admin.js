@@ -504,6 +504,7 @@
     <section class="sheet sheet--detail" id="detailSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--ask" id="keyAskSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--ask" id="pushSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
+    <section class="sheet sheet--ask" id="widgetSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--detail" id="securitySheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--detail" id="taskSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--create" id="createSheet" role="dialog" aria-label="יצירה" dir="rtl" tabindex="-1" inert>
@@ -1701,7 +1702,7 @@
     const tasksRoom = window.PearTasks?.($("viewTasks"), { ...roomContext, form: $("createTask"), sheet: makeSheet($("taskSheet")), closeCreate: () => createSheet.close() });
     const push = window.PearPush?.({ ...roomContext, email, sheet: makeSheet($("pushSheet")), busy: () => openSheet || document.hidden || shownFor !== email || mine !== dashboardNo });
     if ("serviceWorker" in navigator) navigator.serviceWorker.onmessage = (e) => { if (VIEWS[e.data?.open] && shownFor === email && mine === dashboardNo) { leftFirstView = true; showView(e.data.open); } };
-    const profileRoom = window.PearProfile?.($("viewProfile"), { ...roomContext, push, onName: () => { if (can("tasks")) tasksRoom?.refresh(); } });
+    const profileRoom = window.PearProfile?.($("viewProfile"), { ...roomContext, push, widget: window.PearWidget?.({ ...roomContext, token: currentToken, sheet: makeSheet($("widgetSheet")) }), onName: () => { if (can("tasks")) tasksRoom?.refresh(); } });
     const rooms = {
       profile: profileRoom,
       tasks: tasksRoom,

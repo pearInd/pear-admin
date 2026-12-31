@@ -3,7 +3,7 @@
    The signed-in admin's own details and own Google account; the server knows no other way to ask.
    Nothing here is kept in the browser's storage, unlike the shared rooms. Fields save themselves.
    ============================================================================= */
-window.PearProfile = (root, { api, esc, skeleton, onName, push }) => {
+window.PearProfile = (root, { api, esc, skeleton, onName, push, widget }) => {
   const NOTICE = {
     connected: ["Google חובר. אפשר לשלוח הזמנות לפגישות מהיומן שלך."],
     unconfigured: ["ההגדרה החד-פעמית של Google עוד לא הושלמה.", 1],
@@ -24,6 +24,7 @@ window.PearProfile = (root, { api, esc, skeleton, onName, push }) => {
       <p>רק החשבון הזה יכול לפתוח את העמוד. מנהלים אחרים באדמין לא רואים את הפרטים.</p></header>
     <section class="card me-google" data-el="google">${skeleton.blocks(1)}</section>
     <section class="card push" data-el="push"></section>
+    <section class="card push" data-el="widget"></section>
     <form class="me-form" data-el="form" novalidate hidden>
       <section class="card"><h2 class="card__title">הפרטים שלי</h2><div class="meet">
         <label class="brand-field"><span>איך לקרוא לי באדמין</span><input name="name" maxlength="40" autocomplete="off"></label>
@@ -142,6 +143,7 @@ window.PearProfile = (root, { api, esc, skeleton, onName, push }) => {
       if (back) history.replaceState(null, "", location.pathname + "#profile");
       if (data) render();
       push?.card(el.push); el.push.hidden = !push;
+      widget?.card(el.widget); el.widget.hidden = !widget;
       load();
     },
     leave() { flush(); },
