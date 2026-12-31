@@ -1751,6 +1751,16 @@
       b.addEventListener("click", () => { leftFirstView = true; showView(b.dataset.view); }));
     window.addEventListener("hashchange", () => { if (shownFor === email) showView(location.hash.replace("#", "")); });
 
+    /* iOS opens the home-screen app without an address, so the page that was tapped in a widget waits on the server (lib/widget.js). */
+    async function tappedRoom() {
+      if (document.hidden || shownFor !== email || mine !== dashboardNo) return;
+      try {
+        const res = await authedFetch("/api/admin/widget/opened", { method: "POST" }), room = res.ok && (await res.json()).room;
+        if (room && VIEWS[room] && shownFor === email && mine === dashboardNo) { leftFirstView = true; showView(room); }
+      } catch { /* the app stays on its page */ }
+    }
+    if (navigator.standalone === true) { document.addEventListener("visibilitychange", tappedRoom); tappedRoom(); }
+
     /* ── Brands: keys, domains, limits, usage (lib/brands.js on the server) ── */
     const EMBED_SRC = "https://app.pear-ai.io/widget/pear-widget.js";
     const USAGE_KINDS = [

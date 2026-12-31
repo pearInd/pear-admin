@@ -85,3 +85,11 @@ test("order, and a script that parses", () => {
   const Run = Object.getPrototypeOf(async function () {}).constructor;
   new Run(loader("https://a.test", "c")); new Run("BASE", "CODE", "FILE", fs.readFileSync(new URL("../pear-widget-ios.js", import.meta.url), "utf8"));
 });
+
+test("the tapped page waits for that person's app, once and for two minutes", async () => {
+  const r = rig(), auth = await call(r.w.auth, { token: await connected(r, OWNER) }), tap = (room) => call(r.w.open, { ...auth.req, body: { room } });
+  const taken = async (e) => (await call(r.w.opened, { adminEmail: e })).body.room;
+  assert.equal((await tap("//evil.test")).code, 400);
+  await tap("meetings"); assert.deepEqual([await taken(MATE), await taken(OWNER), await taken(OWNER)], [null, "meetings", null]);
+  await tap("tasks"); r.clock.now += 121_000; assert.equal(await taken(OWNER), null);
+});
