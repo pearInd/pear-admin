@@ -112,3 +112,28 @@ test("a missing table names v22; a task that is gone is a 404", async () => {
   const missing = await call(make(fake(() => ({ error: { code: "42P01", message: "x" } }))).list, {});
   assert.equal(gone.code, 404); assert.equal(missing.code, 503); assert.match(missing.body.message, /supabase_setup_v22/);
 });
+
+test("a teammate has only their own tasks; another's answers as if it did not exist", async () => {
+  const mate = "mate@pear.test", as = { adminEmail: mate, person: { kind: "team", access: ["tasks"], name: "Mate" } };
+  const rows = { [ID]: { id: ID, title: "theirs", status: "todo", assignees: [mate], created_by: A[0], created_at: "2026-12-31" }, [ID.replace("1", "2")]: { id: ID.replace("1", "2"), title: "secret", status: "todo", assignees: [A[0]], created_by: A[0], created_at: "2026-12-31" } };
+  const other = ID.replace("1", "2"), wrote = [];
+  const db = fake((table, calls) => {
+    const eq = calls.find((c) => c[0] === "eq")?.[2], did = calls.find((c) => ["insert", "update", "delete"].includes(c[0]));
+    if (did) wrote.push([table, did[0], eq]);
+    if (table === "tasks") return { data: eq ? [rows[eq]] : Object.values(rows) };
+    if (table === "task_notes" && calls.some((c) => c[0] === "eq" && c[1] === "id")) return { data: [{ id: eq, task_id: other }] };
+    if (table === "task_notes" && did) return { data: [{ id: ID }] };
+    if (table === "task_images") return { data: [{ mime: "image/png", data: "SECRET" }] };
+    return { data: [] };
+  });
+  const t = createTaskHandlers({ getClient: () => db, adminEmails: A, team: async () => [{ email: mate, name: "Mate" }], now: () => NOW, log: { error() {} } });
+  assert.deepEqual((await call(t.list, as)).body.tasks.map((x) => x.title), ["theirs"]);
+  assert.equal((await call(t.list, {})).body.tasks.length, 2);
+  for (const [h, body] of [["save", { title: "x" }], ["save", { status: "stuck" }], ["take"], ["notes"], ["addNote", { body: "x" }], ["remove"], ["image"]])
+    assert.equal((await call(t[h], { ...as, params: { id: other }, body: body || {} })).code, 404, h);
+  assert.equal((await call(t.remove, { ...as, params: { id: ID } })).code, 403);
+  assert.deepEqual(wrote, []);
+  assert.equal((await call(t.save, { ...as, params: { id: ID }, body: { status: "doing", assignees: [mate, A[1]] } })).code, 200);
+  const home = (await call(t.home, as)).body;
+  assert.deepEqual([home.meeting, home.stats, home.insights, home.tasks.value.tasks.length, home.name], [null, null, false, 1, "Mate"]);
+});

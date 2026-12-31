@@ -27,20 +27,20 @@ function phone() {
 }
 function world() {
   const users = { [YAIR]: { id: "u-yair", email: YAIR, app_metadata: { provider: "email" } }, [ITAI]: { id: "u-itai", email: ITAI, app_metadata: {} } };
-  const w = { t: Date.parse("2026-12-31T08:00:00Z"), mails: [], users };
+  const w = { t: Date.parse("2026-12-31T08:00:00Z"), mails: [], entered: [], users };
   const admin = {
     async updateUserById(id, { app_metadata }) { const u = Object.values(users).find((x) => x.id === id); u.app_metadata = Object.fromEntries(Object.entries({ ...u.app_metadata, ...app_metadata }).filter(([, v]) => v !== null)); return {}; },
     async listUsers() { return { data: { users: Object.values(users) } }; },
   };
-  const f = w.f = createSecondFactor({ getAuth: () => ({ auth: { admin } }), secret: "service-key", adminEmails: [YAIR, ITAI], now: () => w.t, onVercel: true, log: { error() {}, warn() {} },
+  const f = w.f = createSecondFactor({ getAuth: () => ({ auth: { admin } }), secret: "service-key", adminEmails: [YAIR, ITAI], others: async () => ["mate@pear.test"], onEnter: async (req, how) => { w.entered.push([req.adminEmail, how?.newDevice === true]); if (w.enterFails) throw new Error("down"); }, now: () => w.t, onVercel: true, log: { error() {}, warn() {} },
     async sendMail(to, subject, lines) { if (w.mailDown) throw new Error("down"); w.mails.push({ to, code: lines.find((l) => l.code)?.code }); } });
   w.me = (email = YAIR, sid = "s1", host = HOST) => {
     const m = { cookie: "", sid,
       req: (body = {}) => ({ headers: { host, cookie: m.cookie }, body, adminUser: structuredClone(users[email]), adminToken: jwt(sid), adminEmail: email, storeScope: null }),
       proven: () => f.proven({ headers: { host, cookie: m.cookie } }, structuredClone(users[email]), jwt(sid)),
-      async go(name, body, scope = null) {
+      async go(name, body, person) {
         const res = { code: 200, set() {}, append(_, v) { m.cookie = v.split(";")[0]; m.raw = v; }, status(c) { this.code = c; return this; }, json(b) { this.body = b; } };
-        await f[name]({ ...m.req(body), storeScope: scope }, res); return { code: res.code, ...res.body };
+        await f[name]({ ...m.req(body), ...(person && { person, storeScope: person.store }) }, res); return { code: res.code, ...res.body };
       } };
     return m;
   };
@@ -116,13 +116,33 @@ test("changing devices needs a check from the last five minutes; the last one st
   assert.equal((await m.go("reset", { email: ITAI })).ok, true); assert.equal(i.proven(), false); assert.equal((await i.go("state")).registered, false);
 });
 
-test("stores, unknown hosts and a server with no key are refused", async () => {
+test("unknown hosts, no session and a server with no key are refused", async () => {
   const w = world();
   for (const s of ["state", "options", "verify", "sendCode", "enrollOptions", "enroll", "devices", "remove", "reset"]) {
-    assert.equal((await w.me().go(s, {}, "FOX")).code, 403, s); assert.equal((await w.me(YAIR, "s1", "evil.example").go(s)).code, 400, s); assert.equal((await w.me(YAIR, "").go(s)).code, 401, s);
+    assert.equal((await w.me(YAIR, "s1", "evil.example").go(s)).code, 400, s); assert.equal((await w.me(YAIR, "").go(s)).code, 401, s);
   }
   assert.equal((await w.me().go("devices")).error, "second_factor");
   assert.equal(passkeyHost({ headers: { host: "localhost:3000" } }, true), null);
   assert.equal(passkeyHost({ headers: { host: "pear-admin-x-pear2.vercel.app.evil.io" } }, true), null);
   assert.equal(createSecondFactor({ secret: "" }).proven({ headers: { host: HOST, cookie: `${COOKIE}=a.b` } }, { id: "u" }, jwt("s")), false);
+});
+
+test("a teammate or a brand's person uses the same check, and can reset nobody", async () => {
+  const w = world(), fox = { kind: "brand", store: "FOX" }, m = w.me(), p = phone();
+  await m.go("sendCode", {}, fox);
+  const { options } = await m.go("enrollOptions", { code: w.mails.at(-1).code }, fox);
+  assert.equal((await m.go("enroll", { response: p.make(options), name: "x" }, fox)).code, 200);
+  assert.deepEqual((await m.go("devices", {}, fox)).others, []);
+  assert.equal((await m.go("reset", { email: ITAI }, fox)).code, 400);
+  assert.deepEqual((await m.go("devices")).others, [ITAI, "mate@pear.test"]);
+});
+
+test("a sign-in is told once, not on every repeated check, and a failure there never blocks", async () => {
+  const w = world(), m = w.me(), p = phone();
+  await w.join(m, p); assert.deepEqual(w.entered, [[YAIR, true]]);
+  const check = async (who) => { const { options } = await who.go("options"); return (await who.go("verify", { response: p.sign(options) })).code; };
+  assert.equal(await check(m), 200); assert.equal(w.entered.length, 1);
+  w.enterFails = true;
+  const later = w.me(YAIR, "s2"); assert.equal(await check(later), 200);
+  assert.deepEqual([w.entered.length, w.entered[1], later.proven()], [2, [YAIR, false], true]);
 });

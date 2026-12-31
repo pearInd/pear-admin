@@ -121,7 +121,7 @@
         s.registered ? askStep() : introStep();
       } catch (err) {
         if (!alive()) return;
-        if (err.code === "forbidden") return onPass(null);          // a store account, or no admin at all: the dashboard asks the server and says so
+        if (err.code === "forbidden") return onPass(null);          // no access at all: the dashboard asks the server and says so
         if (err.status === 401) return onLeave();
         show(`<h1>האימות לא נטען</h1><button type="button" class="dash-btn login-submit" id="pkRetry">ניסיון נוסף</button>`); fail(err);
         body.querySelector("#pkRetry").onclick = start;
@@ -150,7 +150,7 @@
         <h3 class="pk-title">המכשירים שלי</h3><ul class="pk-list">${data.devices.map((d) => `<li><div><b dir="auto">${esc(d.name)}</b><span>${d.current ? "נכנסת איתו עכשיו, " : ""}נרשם ב-${day(d.created)}</span></div>${data.devices.length > 1 ? `<button type="button" class="dash-btn" data-pk="remove" data-id="${esc(d.id)}">הסרה</button>` : ""}</li>`).join("")}</ul>
         <button type="button" class="dash-btn is-primary" data-pk="add">הוספת מכשיר</button>
         <p class="meet__hint">כדאי לרשום לפחות שניים, למשל טלפון ומחשב. כך אפשר להיכנס גם אם אחד אבד.</p>
-        ${data.others.length ? `<div class="detail__part"><h3 class="pk-title">למנהל אחר אבד המכשיר</h3><p class="meet__hint">איפוס מוחק את המכשירים שלו. בכניסה הבאה הוא יירשם מחדש עם קוד למייל שלו.</p><ul class="pk-list">${data.others.map((e) => `<li><div><b dir="auto">${esc(nameOf(e))}</b><span dir="ltr">${esc(e)}</span></div><button type="button" class="dash-btn" data-pk="reset" data-email="${esc(e)}">איפוס</button></li>`).join("")}</ul></div>` : ""}</div>`;
+        ${data.others.length ? `<div class="detail__part"><h3 class="pk-title">למישהו אחר אבד המכשיר</h3><p class="meet__hint">איפוס מוחק את המכשירים שלו. בכניסה הבאה הוא יירשם מחדש עם קוד למייל שלו.</p><ul class="pk-list">${data.others.map((e) => `<li><div><b dir="auto">${esc(nameOf(e))}</b><span dir="ltr">${esc(e)}</span></div><button type="button" class="dash-btn" data-pk="reset" data-email="${esc(e)}">איפוס</button></li>`).join("")}</ul></div>` : ""}</div>`;
     }
     const load = async () => { data = await call("devices"); draw(); };
     sheet.body.addEventListener("click", async (e) => {

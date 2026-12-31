@@ -300,7 +300,7 @@ window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, 
         <div class="finish" data-finish inert><div>${composer("finish", "מה בוצע? (תיאור, צילום מסך או שניהם)", "מה עשית, ואיפה רואים את זה", "סיום המשימה")}</div></div>
         <div data-fields>${fieldsHTML(t)}</div><div class="take" data-take>${takeHTML(t)}</div>
         <div class="detail__part"><h3>הערות</h3><ul class="saids" data-notes>${skeleton.blocks(1, "sk-item")}</ul>
-          ${composer("say", "הערה חדשה", "כל מי שמנהל את האדמין רואה את ההערות", "שליחה")}</div>
+          ${composer("say", "הערה חדשה", "מי שמנהל את האדמין ומי שאחראי על המשימה רואים את זה", "שליחה")}</div>
         <div class="detail__part"><button class="dash-btn" type="button" data-do="delete">מחיקת המשימה</button></div></div>`;
     sheet.open("משימה: " + t.title);
     sheet.body.querySelectorAll("textarea").forEach(grow);
@@ -406,17 +406,17 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
   root.innerHTML = `
     <header class="hello" data-el="hello">${skeleton.blocks(1, "sk-hello")}</header>
     <div class="home-grid">
-      <section class="card home-tasks">
+      <section class="card home-tasks" data-part="tasks">
         <div class="agenda__head"><h2 class="card__title">המשימות שלי</h2><button class="dash-btn" type="button" data-go="tasks">כל המשימות</button></div>
         <p class="is-bad" role="alert" data-el="error" hidden></p>
         <div data-el="tasks">${skeleton.blocks(4, "sk-item")}</div>
       </section>
       <div class="home-side">
-        <section class="card next" data-el="next">${skeleton.blocks(1, "sk-next")}</section>
-        <section class="card"><h2 class="card__title">העבודה שלנו</h2><div class="home-stats" data-el="stats">${skeleton.blocks(4, "sk-tile")}</div></section>
+        <section class="card next" data-el="next" data-part="meeting">${skeleton.blocks(1, "sk-next")}</section>
+        <section class="card" data-part="stats"><h2 class="card__title">העבודה שלנו</h2><div class="home-stats" data-el="stats">${skeleton.blocks(4, "sk-tile")}</div></section>
       </div>
     </div>
-    <section class="card insights">
+    <section class="card insights" data-part="insights">
       <div class="agenda__head"><h2 class="card__title">האנליטיקות</h2>
         <div class="chips" role="group" aria-label="תקופה">${Object.entries(PERIODS).map(([k, l]) => `<button type="button" class="chip" data-period="${k}">${l}</button>`).join("")}</div></div>
       <p class="is-bad" role="alert" data-el="insightsError" hidden></p>
@@ -433,7 +433,7 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
     const hour = +new Intl.DateTimeFormat("en-GB", { ...tz, hour: "2-digit", hourCycle: "h23" }).format(new Date());
     const part = hour < 5 ? "לילה טוב" : hour < 12 ? "בוקר טוב" : hour < 17 ? "צהריים טובים" : hour < 21 ? "ערב טוב" : "לילה טוב";
     const mine = tasks.mine().filter(tasks.isOpen), due = mine.filter((t) => t.due_on && tasks.daysTo(t.due_on) <= 0).length;
-    const line = data.tasks.error ? "" : !mine.length ? "אין לך משימות פתוחות." : `${count(mine.length, "משימה פתוחה אחת", "משימות פתוחות")}${due ? `, ${count(due, "אחת מהן להיום או באיחור", "מהן להיום או באיחור")}` : ""}.`;
+    const line = !data.tasks || data.tasks.error ? "" : !mine.length ? "אין לך משימות פתוחות." : `${count(mine.length, "משימה פתוחה אחת", "משימות פתוחות")}${due ? `, ${count(due, "אחת מהן להיום או באיחור", "מהן להיום או באיחור")}` : ""}.`;
     return `<p>${new Date().toLocaleDateString("he-IL", { ...tz, weekday: "long", day: "numeric", month: "long" })}</p>
       <h2>${data.birthday ? "יום הולדת שמח" : part}, <bdi>${esc(data.name)}</bdi><button type="button" data-rename aria-label="שינוי השם שלי"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20z"/></svg></button></h2>
       <p>${line}</p>`;
@@ -454,12 +454,12 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
   }
   const tile = (n, label, note, to) => `<button type="button" class="home-stat" data-go="${to}"><b>${n}</b><span>${label}</span><small>${note}</small></button>`;
   function stats() {
-    const mine = tasks.mine(), week = Date.now() - 7 * 86_400_000, s = data.stats.value;
+    const mine = tasks.mine(), week = Date.now() - 7 * 86_400_000, s = data.stats?.value;
     const done = mine.filter((t) => t.status === "done" && Date.parse(t.done_at) > week).length, stuck = mine.filter((t) => t.status === "stuck").length;
     return [
-      ...(data.tasks.error ? [] : [tile(done, "משימות שגמרתי", "ב-7 ימים", "done"), tile(stuck, "משימות שנתקעו", "מהמשימות שלי", "stuck")]),
+      ...(!data.tasks || data.tasks.error ? [] : [tile(done, "משימות שגמרתי", "ב-7 ימים", "done"), tile(stuck, "משימות שנתקעו", "מהמשימות שלי", "stuck")]),
       ...(s ? [tile(num(s.accepted), "אישרו באאוטריץ׳", "מתחילת הפעילות", "outreach"), tile(num(s.replies), "ענו באאוטריץ׳", "מתחילת הפעילות", "outreach")] : []),
-    ].join("") || `<p class="empty">${esc(data.stats.error || "")}</p>`;
+    ].join("") || `<p class="empty">${esc(data.stats?.error || "")}</p>`;
   }
 
   /* ── the analytics ── */
@@ -513,7 +513,11 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
   }
   function render() {
     if (!data) return;
-    draw("hello", hello()); draw("next", next()); draw("stats", stats());
+    /* A room the person was not given has no part here. */
+    const has = { tasks: data.tasks, meeting: data.meeting, stats: data.tasks || data.stats, insights: data.insights !== false };
+    root.querySelectorAll("[data-part]").forEach((n) => { n.hidden = !has[n.dataset.part]; });
+    draw("hello", hello()); if (data.meeting) draw("next", next()); draw("stats", stats());
+    if (!data.tasks) return;
     const open = tasks.mine().filter(tasks.isOpen).sort(tasks.byNeed);
     draw("tasks", data.tasks.error ? `<p class="empty">${esc(data.tasks.error)}</p>` : open.length
       ? open.slice(0, TOP).map((t) => tasks.rowHTML(t, false)).join("") + (open.length > TOP ? `<button class="dash-btn full-page-trigger" type="button" data-go="mine">עוד ${open.length - TOP}</button>` : "")
@@ -521,14 +525,14 @@ window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
   }
   function take(d) {
     data = d;
-    if (d.tasks.value) tasks.adopt({ me: d.me, ...d.tasks.value });   // renders this page too
+    if (d.tasks?.value) tasks.adopt({ me: d.me, ...d.tasks.value });   // renders this page too
     render();
   }
   async function load() {
     try { const d = await api("/home?_=" + Date.now()); fail(""); take(d); put("home", d); }
     catch (err) { fail(err.message); if (!data) for (const k of ["hello", "tasks", "next", "stats"]) { delete seen[k]; draw(k, k === "next" ? `<h2>הפגישה הקרובה</h2><p>לא נטען.</p>` : ""); } }
   }
-  const reload = () => Promise.all([load(), loadInsights()]);
+  const reload = async () => { const first = !data; if (first) await load(); await Promise.all([!first && load(), data?.insights !== false && loadInsights()]); };
   tasks.onChange(render);
   tasks.bindRows(el.tasks, fail);
   renderInsights();

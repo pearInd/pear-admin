@@ -136,15 +136,7 @@
     }
   })();
 
-  /* ── Password reset ───────────────────────────────────────────────────────────
-     Mirror of PASSWORD_RESET_EMAILS in server.js, kept here purely so a typo or a
-     non-admin address fails instantly instead of after a round-trip. It is NOT
-     the security control: everything in this file is editable from devtools. The
-     control is the identical check in POST /api/auth/request-reset, which is what
-     actually decides whether Resend is ever called. If you change one list,
-     change the other — but the server's copy is the one that binds.            */
-  const RESET_ALLOWED_EMAILS = ["grtnryyr@gmail.com", "itaiarazi99@gmail.com"];
-
+  /* ── Password reset ── Who may ask for a code is decided only by the server. */
   const RESET_COOLDOWN_SECONDS = 60;
   const PASSWORD_MIN_LENGTH    = 8;
 
@@ -232,7 +224,7 @@
           </div>
           <p id="emailError" class="login-error" hidden></p>
           <button type="submit" id="loginSubmitBtn" class="dash-btn login-submit">כניסה</button>
-          <button type="button" id="forgotPasswordBtn" class="login-back">שכחת סיסמה?</button>
+          <button type="button" id="forgotPasswordBtn" class="login-back">כניסה ראשונה או שכחת סיסמה</button>
         </form>
       </div>
     </div>`;
@@ -249,11 +241,11 @@
       </div>
       <p class="sidebar__section">חדרים</p>
       <nav class="sidebar__nav">
-        <button type="button" class="nav-item" data-view="home" data-super hidden>
+        <button type="button" class="nav-item" data-view="home" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5zM9.5 21v-6h5v6"/></svg>
           <span><b><em>דף ה</em>בית</b><small>Home</small></span>
         </button>
-        <button type="button" class="nav-item" data-view="tasks" data-super hidden>
+        <button type="button" class="nav-item" data-view="tasks" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5l1.8 1.8L9 5M4 16.5l1.8 1.8L9 15M13 7h7M13 17h7"/></svg>
           <span><b>משימות</b><small>Tasks</small></span>
         </button>
@@ -265,20 +257,24 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span><b>גרפים<em> ואנליטיקה</em></b><small>Analytics</small></span>
         </button>
-        <!-- Super-admins only: shown once whoami confirms the role; the server refuses anyone else. -->
-        <button type="button" class="nav-item" data-view="brands" data-super hidden>
+        <!-- Each is shown once whoami says the person has it; the server refuses the rest. -->
+        <button type="button" class="nav-item" data-view="brands" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5L20 3M16 7l3 3"/></svg>
           <span><b>מותגים<em> ומפתחות</em></b><small>Brands</small></span>
         </button>
-        <button type="button" class="nav-item" data-view="outreach" data-super hidden>
+        <button type="button" class="nav-item" data-view="outreach" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3z"/></svg>
           <span><b>אאוטריץ׳</b><small>Outreach</small></span>
         </button>
-        <button type="button" class="nav-item" data-view="meetings" data-super hidden>
+        <button type="button" class="nav-item" data-view="meetings" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10.5h18M9 15.5l2 2 4-4"/></svg>
           <span><b>פגישות</b><small>Meetings</small></span>
         </button>
-        <button type="button" class="nav-item" data-view="profile" data-super hidden>
+        <button type="button" class="nav-item nav-item--people" data-view="people" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14.8c2 .7 3.2 2.4 3.5 5.2"/></svg>
+          <span><b>אנשים</b><small>People</small></span>
+        </button>
+        <button type="button" class="nav-item" data-view="profile" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6"/></svg>
           <span><b><em>העמוד </em>שלי</b><small>My page</small></span>
         </button>
@@ -304,8 +300,9 @@
               <option value="">כל החנויות</option>
             </select>
           </label>
-          <button id="clearBtn"   class="dash-btn" type="button">מחיקת נתונים</button>
-          <button id="securityBtn" class="dash-btn" type="button" data-super hidden>אבטחה</button>
+          <button id="peopleBtn" class="dash-btn" type="button" data-super hidden>אנשים</button>
+          <button id="clearBtn"   class="dash-btn" type="button" data-super hidden>מחיקת נתונים</button>
+          <button id="securityBtn" class="dash-btn" type="button">אבטחה</button>
           <button id="logoutBtn"  class="dash-btn" type="button">יציאה</button>
         </div>
         <button id="refreshBtn" class="dash-btn" type="button">
@@ -344,7 +341,7 @@
             <thead>
               <tr>
                 <th>שם</th>
-                <th>אימייל</th>
+                <th class="col-mail">אימייל</th>
                 <th>מדידות</th>
                 <th>הצטרפות</th>
               </tr>
@@ -459,7 +456,7 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>מזהה מבקר</th>
+                <th>מי מדד</th>
                 <th>מידה מומלצת</th>
                 <th>גובה</th>
                 <th>משקל</th>
@@ -488,6 +485,7 @@
 
       <div id="viewOutreach" class="view" hidden dir="rtl"></div>
       <div id="viewMeetings" class="view" hidden dir="rtl"></div>
+      <div id="viewPeople" class="view" hidden dir="rtl"></div>
       <div id="viewProfile" class="view" hidden dir="rtl"></div>
 
     </main>
@@ -510,6 +508,7 @@
       <div class="sheet__scroll">
         <div id="createMeeting" hidden></div>
         <div id="createTask" hidden></div>
+        <div id="createPerson" hidden></div>
         <div id="createBrand" hidden>
           <h2 class="card__title">מותג חדש</h2>
           <form id="brandCreate" class="brand-form" novalidate>
@@ -787,7 +786,7 @@
       <div class="login-card">
         <img class="login-logo" src="pear-logo.png" alt="" width="36" height="52">
         <div class="login-brand">PEAR</div>
-        <p class="login-subtitle">איפוס סיסמה</p>
+        <p class="login-subtitle">בחירת סיסמה</p>
 
         <form id="resetForm" autocomplete="off" novalidate>
 
@@ -797,7 +796,7 @@
               <input id="resetEmail" type="email" autocomplete="username" required
                      placeholder="admin@example.com" dir="ltr" value="${escHtml(prefillEmail)}">
             </div>
-            <button type="submit" id="resetSubmitBtn" class="dash-btn login-submit">שלח קוד איפוס</button>
+            <button type="submit" id="resetSubmitBtn" class="dash-btn login-submit">שליחת קוד</button>
           </section>
 
           <section id="resetStepCode" hidden>
@@ -911,13 +910,6 @@
     }
 
     async function requestCode(addr) {
-      // Client-side allowlist: instant feedback only, and it mirrors the server's
-      // explicit rejection rather than faking success. The binding check is the
-      // identical one in POST /api/auth/request-reset - that is what decides
-      // whether Resend is ever called, and it cannot be edited from devtools.
-      if (!RESET_ALLOWED_EMAILS.includes(addr.toLowerCase())) {
-        return { ok: false, message: "כתובת זו אינה מורשית לאיפוס סיסמה." };
-      }
       const { status, body } = await postJson("/api/auth/request-reset", { email: addr });
       if (status === 200 && body.ok) {
         return { ok: true, cooldownSeconds: body.cooldownSeconds || RESET_COOLDOWN_SECONDS };
@@ -938,7 +930,7 @@
         const btn = $("resetSubmitBtn");
         const addr = $("resetEmail").value.trim();
         if (!addr) return showError("יש להזין כתובת אימייל");
-        setBusy(btn, true, "שלח קוד איפוס");
+        setBusy(btn, true, "שליחת קוד");
         try {
           const result = await requestCode(addr);
           if (!result.ok) {
@@ -958,7 +950,7 @@
           console.warn("[reset] request failed:", err?.message || err);
           showError("שגיאה בשליחת הקוד, נסה שוב");
         } finally {
-          setBusy(btn, false, "שלח קוד איפוס");
+          setBusy(btn, false, "שליחת קוד");
         }
         return;
       }
@@ -1063,7 +1055,8 @@
      whatever they were typing. */
   let shownFor = null;
   /* store === null is the super-admin marker (server: req.storeScope). */
-  const roleOf = (info) => ({ super: Boolean(info && info.ok && info.store == null), store: typeof info?.store === "string" ? info.store : "" });
+  /* kind: owner, team or brand. Anything the server did not say reads as the narrowest one. */
+  const roleOf = (info) => ({ kind: info?.ok && ["owner", "team"].includes(info.kind) ? info.kind : "brand", access: info?.access || [], store: typeof info?.store === "string" ? info.store : "" });
 
   /* When this browser's last passkey check runs out. Only a hint for what to draw first:
      the server checks its own signed cookie on every request. */
@@ -1154,7 +1147,8 @@
     const STORE_KEY = "pear_admin_store_filter";
     let selectedStore = "";      // super-admin's choice; "" = All Stores
     let merchantStore = "";      // a merchant's server-enforced store, for labelling
-    let isSuperAdmin = false;
+    let role = roleOf(null);
+    const isOwner = () => role.kind === "owner", allStores = () => isOwner() || role.access.includes("analytics");
 
     /* Read but NOT applied yet. Applying a remembered filter before the selector
        is proven to render would leave a super-admin looking at a silently
@@ -1176,7 +1170,7 @@
     /* The store the current view actually acts on: a super-admin's selection, or
        a merchant's fixed store. "" only when a super-admin is on All Stores. */
     function activeStore() {
-      return isSuperAdmin ? selectedStore : merchantStore;
+      return allStores() ? selectedStore : merchantStore;
     }
 
     /* Keeps the destructive button honest about what it will actually delete —
@@ -1196,9 +1190,7 @@
        auth event, and session restore on page load — and only the first of them
        ever probed whoami. Asking once here covers all three identically.
 
-       Fails closed: any error leaves isSuperAdmin false and the selector hidden,
-       so a blip shows the unfiltered dashboard a super-admin already had rather
-       than exposing a control to someone who should not have it. */
+       Fails closed: without an answer no room is opened, and the page says so. */
     async function initStoreFilter() {
       const wrap = $("storeFilterWrap");
       const sel  = $("storeFilter");
@@ -1209,10 +1201,10 @@
         if (who.status === 403) { await signedOut(); return; }
         if (!who.ok) return;
         const info = await who.json().catch(() => null);
-        const role = roleOf(info);
-        applyRole(role);
-        cachePut(cacheKey("role"), role);
-        if (!isSuperAdmin) return;
+        const now = roleOf(info);
+        applyRole(now);
+        cachePut(cacheKey("role"), now);
+        if (!allStores()) return;
 
         const res = await authedFetch("/api/admin/stores?_=" + Date.now(), { cache: "no-store" });
         const data = res.ok ? await res.json().catch(() => null) : null;
@@ -1227,11 +1219,13 @@
 
     /* Applied twice on a return visit: from the last answer at once, then from the server's.
        It only decides which tabs are drawn; every one of those requests is refused to anyone else. */
-    function applyRole(role) {
-      const was = isSuperAdmin;
-      isSuperAdmin = role.super;
-      document.querySelectorAll("[data-super]").forEach((b) => { b.hidden = !isSuperAdmin; });
-      if (!isSuperAdmin) {
+    let roleKnown = false;
+    function applyRole(now) {
+      const first = !roleKnown; roleKnown = true; role = now;
+      document.querySelectorAll("[data-super]").forEach((b) => { b.hidden = !isOwner(); });
+      document.querySelectorAll(".sidebar .nav-item").forEach((b) => { b.hidden = !can(b.dataset.view); });
+      document.body.classList.toggle("is-brand", role.kind === "brand");
+      if (!allStores()) {
         // A merchant is pinned server-side. Remember their store for the Clear
         // label, and drop any stale filter this browser kept from a previous
         // super-admin session on the same machine.
@@ -1239,8 +1233,9 @@
         selectedStore = "";
         $("storeFilterWrap").hidden = true;
         forgetStore();
-        if (VIEWS[currentView].super) showView("overview");
-      } else if (!was && !leftFirstView && (!VIEWS[openedOn] || VIEWS[openedOn].super)) showView(openedOn);   // home, or a direct link, now that the role is known
+      }
+      if (!can(currentView)) showView(firstView());
+      else if (first && !leftFirstView) showView(openedOn);          // home, or a direct link, now that the role is known
       syncFab();
       syncClearButton();
     }
@@ -1310,6 +1305,7 @@
     const refreshBtn = $("refreshBtn");
     if (refreshBtn) refreshBtn.addEventListener("click", async () => {
       refreshBtn.classList.add("is-busy"); refreshBtn.disabled = true;
+      if (!roleKnown) await initStoreFilter();
       await Promise.all([loadSessions(), currentView === "brands" ? loadBrands() : rooms[currentView]?.refresh()]);
       refreshBtn.classList.remove("is-busy"); refreshBtn.disabled = false;
     });
@@ -1419,6 +1415,12 @@
     }
 
     async function loadSessions() {
+      if (shownFor !== email) return;                              // signed out while the role was being asked
+      if (!roleKnown) {
+        const errEl = $("dashError"); errEl.textContent = "הבדיקה של ההרשאות לא הצליחה. אפשר ללחוץ על רענון."; errEl.hidden = false;
+        return;
+      }
+      if (!can("overview")) return;
       $("dashError").hidden = true;
       await Promise.all([
         refreshPanel("sessions", async () => sessionsSummary(await fetchAllSessions())).catch((err) => {
@@ -1440,8 +1442,8 @@
         visitors: new Set(sessions.map((s) => s.session_id).filter(Boolean)).size,
         garments: new Set(sessions.map((s) => s.garment_name || s.garment_id).filter(Boolean)).size,
         topGarments: computeGarmentStats(sessions).slice(0, 5), topSizes: computeSizeStats(sessions).slice(0, 5),
-        recent: sessions.slice(0, 10).map(({ session_id, size, height, weight, garment_name, garment_id, created_at }) =>
-          ({ session_id, size, height, weight, garment_name, garment_id, created_at })),
+        recent: sessions.slice(0, 10).map(({ session_id, user_name, size, height, weight, garment_name, garment_id, created_at }) =>
+          ({ session_id, user_name, size, height, weight, garment_name, garment_id, created_at })),
       };
     }
 
@@ -1487,7 +1489,7 @@
 
     function sessionRowHTML(s) {
       return `<tr>` +
-        `<td data-label="מזהה מבקר"><span class="cell-id" title="${esc(s.session_id)}">${esc(shortId(s.session_id))}</span></td>` +
+        `<td data-label="מי מדד">${s.user_name ? `<bdi>${esc(s.user_name)}</bdi>` : `<span class="cell-id" title="${esc(s.session_id)}">${esc(shortId(s.session_id))}</span>`}</td>` +
         `<td data-label="מידה מומלצת">${sizeBadge(s)}</td>` +
         `<td data-label="גובה">${val(s.height, " ס\"מ")}</td>` +
         `<td data-label="משקל">${val(s.weight, " ק\"ג")}</td>` +
@@ -1503,7 +1505,7 @@
     }
 
     const SESSIONS_TABLE_HEAD =
-      `<tr><th>מזהה מבקר</th><th>מידה מומלצת</th><th>גובה</th><th>משקל</th><th>בגד</th><th>תאריך ושעה</th></tr>`;
+      `<tr><th>מי מדד</th><th>מידה מומלצת</th><th>גובה</th><th>משקל</th><th>בגד</th><th>תאריך ושעה</th></tr>`;
 
     function sessionsTableHTML(sessions) {
       if (!sessions.length) return `<p class="empty">עדיין אין מדידות.</p>`;
@@ -1578,13 +1580,13 @@
     function userRowHTML(u) {
       return `<tr>` +
         `<td data-label="שם">${esc(u.name || "")}</td>` +
-        `<td data-label="אימייל"><bdi>${esc(u.email || "")}</bdi></td>` +
+        `<td data-label="אימייל" class="col-mail"><bdi>${esc(u.email || "")}</bdi></td>` +
         `<td data-label="מדידות"><span class="size-badge">${esc(String(u.session_count ?? 0))}</span></td>` +
         `<td data-label="הצטרפות" class="cell-time">${esc(timeCell(u.created_at))}</td>` +
         `</tr>`;
     }
 
-    const USERS_TABLE_HEAD = `<tr><th>שם</th><th>אימייל</th><th>מדידות</th><th>הצטרפות</th></tr>`;
+    const USERS_TABLE_HEAD = `<tr><th>שם</th><th class="col-mail">אימייל</th><th>מדידות</th><th>הצטרפות</th></tr>`;
 
     function usersTableHTML(users) {
       if (!users.length) return `<p class="empty">עדיין אין משתמשים רשומים.</p>`;
@@ -1603,15 +1605,20 @@
        (admin-charts.js). The choice lives in the URL hash so a refresh or a
        shared link opens the same room. */
     const VIEWS = {
-      home:      { el: "viewHome",      title: "דף הבית", super: true },
-      tasks:     { el: "viewTasks",     title: "משימות", super: true, create: "task" },
+      home:      { el: "viewHome",      title: "דף הבית" },
+      tasks:     { el: "viewTasks",     title: "משימות", create: "task" },
       overview:  { el: "viewOverview",  title: "סקירה" },
       analytics: { el: "viewAnalytics", title: "גרפים ואנליטיקה" },
-      brands:    { el: "viewBrands",    title: "מותגים ומפתחות", super: true, create: "brand" },
-      outreach:  { el: "viewOutreach",  title: "אאוטריץ׳", super: true },
-      meetings:  { el: "viewMeetings",  title: "פגישות", super: true, create: "meeting" },
-      profile:   { el: "viewProfile",   title: "העמוד שלי", super: true },
+      brands:    { el: "viewBrands",    title: "מותגים ומפתחות", create: "brand" },
+      outreach:  { el: "viewOutreach",  title: "אאוטריץ׳" },
+      meetings:  { el: "viewMeetings",  title: "פגישות", create: "meeting" },
+      people:    { el: "viewPeople",    title: "אנשים והרשאות", create: "person" },
+      profile:   { el: "viewProfile",   title: "העמוד שלי" },
     };
+    /* What this person's rooms are. Only what is drawn: the server checks every request by itself. */
+    const can = (view) => isOwner() || (role.kind === "brand" ? ["overview", "analytics"].includes(view)
+      : ["home", "profile"].includes(view) || role.access.includes(view === "overview" ? "analytics" : view));
+    const firstView = () => can("home") ? "home" : "overview";
 
     /* The two rooms of their own files (admin-outreach.js, admin-meetings.js). */
     async function adminApi(path, body) {
@@ -1664,18 +1671,22 @@
     }
     const detailSheet = makeSheet($("detailSheet")), createSheet = makeSheet($("createSheet"));
     /* The "+" belongs to the room: it adds what that room holds, and a room that holds nothing has none. */
-    const CREATE = { meeting: "createMeeting", brand: "createBrand", task: "createTask" };
-    const CREATE_LABEL = { meeting: "פגישה חדשה", brand: "מותג ומפתח חדשים", task: "משימה חדשה" };
+    const CREATE = { meeting: "createMeeting", brand: "createBrand", task: "createTask", person: "createPerson" };
+    const CREATE_LABEL = { meeting: "פגישה חדשה", brand: "מותג ומפתח חדשים", task: "משימה חדשה", person: "אדם חדש" };
     function syncFab() {
-      const what = isSuperAdmin && VIEWS[currentView].create;
+      const what = can(currentView) && VIEWS[currentView].create;
       fab.hidden = !what;
       if (what) fab.setAttribute("aria-label", CREATE_LABEL[what]);
     }
     function openCreate(what) {
       Object.entries(CREATE).forEach(([k, id]) => { $(id).hidden = k !== what; });
-      createSheet.open(CREATE_LABEL[what]); rooms[what + "s"]?.opened?.();
+      createSheet.open(CREATE_LABEL[what]); rooms[what === "person" ? "people" : what + "s"]?.opened?.();
     }
-    fab.addEventListener("click", () => openSheet === createSheet ? createSheet.close() : openCreate(VIEWS[currentView].create));
+    fab.addEventListener("click", () => {
+      if (openSheet === createSheet) return createSheet.close();
+      rooms.people?.forget(); openCreate(VIEWS[currentView].create);
+    });
+    $("peopleBtn").addEventListener("click", () => showView("people"));
     back.addEventListener("click", () => openSheet?.close());
     document.onkeydown = (e) => { if (e.key === "Escape" && openSheet) openSheet.close(); };
 
@@ -1683,11 +1694,12 @@
     $("securityBtn").addEventListener("click", () => security.open());
 
     const tasksRoom = window.PearTasks?.($("viewTasks"), { ...roomContext, form: $("createTask"), sheet: makeSheet($("taskSheet")), closeCreate: () => createSheet.close() });
-    const profileRoom = window.PearProfile?.($("viewProfile"), { ...roomContext, onName: () => tasksRoom?.refresh() });
+    const profileRoom = window.PearProfile?.($("viewProfile"), { ...roomContext, onName: () => { if (can("tasks")) tasksRoom?.refresh(); } });
     const rooms = {
       profile: profileRoom,
       tasks: tasksRoom,
       home: tasksRoom && window.PearHome?.($("viewHome"), { ...roomContext, tasks: tasksRoom, go(view, id) { if (id) rooms.meetings.reveal(id); showView(view); } }),
+      people: window.PearPeople?.($("viewPeople"), { ...roomContext, form: $("createPerson"), compose: () => openCreate("person"), closeCreate: () => createSheet.close() }),
       outreach: window.PearOutreach?.($("viewOutreach"), roomContext),
       meetings: window.PearMeetings?.($("viewMeetings"), { ...roomContext, form: $("createMeeting"), sheet: detailSheet, go: (view) => showView(view), prefs: () => profileRoom.prefs(), compose: () => openCreate("meeting"), closeCreate: () => createSheet.close() }),
     };
@@ -1707,7 +1719,7 @@
     }
 
     function showView(name) {
-      if (!VIEWS[name] || (VIEWS[name].super && !isSuperAdmin)) name = isSuperAdmin ? "home" : "overview";
+      if (!VIEWS[name] || !can(name)) name = firstView();
       const same = currentView === name;
       if (!same) rooms[currentView]?.leave?.();
       currentView = name;
@@ -1720,7 +1732,7 @@
       if (!same) openSheet?.close();
       syncFab();
       const t = $("viewTitle"); if (t) t.textContent = VIEWS[name].title;
-      try { history.replaceState(null, "", name === (isSuperAdmin ? "home" : "overview") ? location.pathname + location.search : "#" + name); } catch {}
+      try { history.replaceState(null, "", name === firstView() ? location.pathname + location.search : "#" + name); } catch {}
       if (name === "analytics") renderAnalytics();
       if (name === "brands") loadBrands();
       rooms[name]?.show();
@@ -2252,10 +2264,10 @@
     // dashboard paints once with the right data instead of rendering every store
     // and then visibly re-rendering filtered.
     const lastRole = cacheGet(cacheKey("role")), lastStores = cacheGet(cacheKey("stores"));
-    if (lastRole) applyRole(lastRole);
-    if (lastRole?.super && lastStores) applyStores(lastStores);
+    if (lastRole?.kind) applyRole(lastRole);
+    if (lastRole?.kind && allStores() && lastStores) applyStores(lastStores);
     paintCached();
-    if (!VIEWS[currentView].super) showView(openedOn);
+    if (roleKnown) showView(openedOn);
     initStoreFilter().finally(() => {
       if (selectedStore !== paintedStore) paintCached();
       loadSessions();
