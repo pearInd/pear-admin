@@ -32,6 +32,7 @@ import { createGoogle } from "./lib/google.js";
 import { createMeetingHandlers } from "./lib/meetings.js";
 import { createProfileHandlers } from "./lib/profile.js";
 import { createPush } from "./lib/push.js";
+import { createWidget, thenNext } from "./lib/widget.js";
 import { createTaskHandlers } from "./lib/tasks.js";
 import { createSecondFactor } from "./lib/second-factor.js";
 import { createPeople, mayOpen } from "./lib/people.js";
@@ -641,7 +642,7 @@ async function sendSecurityMail(to, subject, lines) {
 const people = createPeople({ getClient: () => appSupabase, owners: ADMIN_EMAILS, sendMail: sendSecurityMail });
 const secondFactor = createSecondFactor({
   getAuth: () => authSupabase, secret: process.env.SUPABASE_SERVICE_ROLE_KEY, sendMail: sendSecurityMail, adminEmails: ADMIN_EMAILS,
-  others: () => people.emails(), onEnter: (req, how) => people.entered(req, how),
+  others: () => people.emails(), onEnter: (req, how) => people.entered(req, how), onReset: (email) => widget.forget(email),
 });
 
 /* ── Admin auth middleware - verifies Supabase Auth JWT + admin allowlist ───────
@@ -1612,6 +1613,18 @@ app.get("/api/admin/tasks/:id/notes", room("tasks"), tasks.notes);
 app.post("/api/admin/tasks/:id/notes", room("tasks"), tasks.addNote);
 app.get("/api/admin/tasks/notes/:id/image", room("tasks"), tasks.image);
 app.post("/api/admin/tasks/notes/:id/delete", room("tasks"), tasks.removeNote);
+
+/* iPhone widgets (lib/widget.js). A phone is connected from the personal page, with a passkey check of its own;
+   /api/widget is then opened by that phone's token alone, never by an admin session. */
+const widgetCode = crypto.createHash("sha256").update(fs.readFileSync(path.join(__dirname, "pear-widget-ios.js"))).digest("hex").slice(0, 16);
+const widget = createWidget({ getClient: () => appSupabase, owners: ADMIN_EMAILS, find: people.find, myTasks: tasks.mine, code: widgetCode });
+app.get("/api/admin/widget", team, widget.show);
+app.post("/api/admin/widget", team, rateLimit({ windowMs: 60_000, max: 20 }), secondFactor.confirm, widget.connect);
+app.post("/api/admin/widget/off", team, widget.disconnect);
+const phone = [rateLimit({ windowMs: 60_000, max: 60 }), brandsReady, thenNext(widget.auth)];
+app.post("/api/widget/pair", rateLimit({ windowMs: 15 * 60_000, max: 20 }), brandsReady, widget.pair);
+app.get("/api/widget", phone, widget.data);
+app.post("/api/widget/task/:id", phone, thenNext(widget.onlyStatus), tasks.save);
 
 /* Authorization probe for the login screen. Sign-in itself is now plain
    Supabase signInWithPassword() straight from the browser — authentication no
