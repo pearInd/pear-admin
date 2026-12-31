@@ -30,6 +30,7 @@ import { createBrandHandlers } from "./lib/brands.js";
 import { createOutreachHandlers } from "./lib/outreach.js";
 import { createGoogle } from "./lib/google.js";
 import { createMeetingHandlers } from "./lib/meetings.js";
+import { createTaskHandlers } from "./lib/tasks.js";
 import { authSupabase, appSupabase } from "./lib/supabase.js";
 import { parsePairs, resolveScope, deriveStoreName, effectiveStore } from "./lib/store-scope.js";
 import { summarizeSizeHesitation } from "./lib/size-hesitation.js";
@@ -1501,6 +1502,15 @@ app.post("/api/admin/meetings/:id/prep", inviteLimiter, superAdmin, meetings.pre
 app.post("/api/admin/meetings/:id/delete", superAdmin, meetings.remove);
 app.post("/api/admin/google/connect", superAdmin, meetings.googleConnect);
 app.get("/api/admin/google/callback", authLimiter, brandsReady, meetings.googleCallback);
+
+/* Tasks and the personal home page (lib/tasks.js). Super-admin only. */
+const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS });
+app.get("/api/admin/home", superAdmin, tasks.home);
+app.post("/api/admin/home/name", superAdmin, tasks.rename);
+app.get("/api/admin/tasks", superAdmin, tasks.list);
+app.post("/api/admin/tasks", superAdmin, tasks.save);
+app.post("/api/admin/tasks/:id", superAdmin, tasks.save);
+app.post("/api/admin/tasks/:id/delete", superAdmin, tasks.remove);
 
 /* Authorization probe for the login screen. Sign-in itself is now plain
    Supabase signInWithPassword() straight from the browser — authentication no

@@ -1,0 +1,364 @@
+/* =============================================================================
+   PEAR · Admin - the "Tasks" room, and the home page (/api/admin/tasks, /home; lib/tasks.js)
+   One store of tasks feeds both: a change made in either shows in the other.
+   A status changes from the row itself. Everything else is in the task's sheet and saves
+   itself. Two admin addresses with the same name are one person here.
+   ============================================================================= */
+window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, closeCreate }) => {
+  const STATUS = { todo: "לא התחילה", doing: "בעבודה", waiting: "מחכה למישהו", stuck: "נתקעה", done: "גמורה", cancelled: "בוטלה" };
+  const ORDER = ["stuck", "doing", "waiting", "todo", "done", "cancelled"];
+  const TOPICS = ["ממשק", "אאוטריץ׳", "מדיה", "פגישות", "מותגים וחנויות", "פיתוח", "כללי"];
+  const NEW_TOPIC = "+", ME = "@me", NOBODY = "@none", STEP = 80;
+  const DUE = { late: "באיחור", today: "להיום", week: "ב-7 הימים הקרובים", none: "בלי תאריך" };
+  const isOpen = (t) => t.status !== "done" && t.status !== "cancelled";
+  const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+  const daysTo = (d) => Math.round((Date.parse(d) - Date.parse(today())) / 86_400_000);
+  const day = (d, o = { day: "numeric", month: "short" }) => new Intl.DateTimeFormat("he-IL", { timeZone: "UTC", ...o }).format(Date.parse(d));
+
+  let data = null, shown = STEP;
+  const listeners = [];
+  const filter = { status: "open", who: "", topic: "", due: "", text: "", ...(get("task-filter") || {}), text: "" };
+
+  /* ── people ── */
+  const nameOf = (email) => data?.people.find((p) => p.email === email)?.name || (email || "").split("@")[0];
+  const names = () => [...new Set((data?.people || []).map((p) => p.name))];
+  const isMine = (t) => !!t.assignee && nameOf(t.assignee) === nameOf(data.me);
+  const emailFor = (name) => nameOf(data.me) === name ? data.me : data.people.find((p) => p.name === name).email;
+
+  /* ── one row ── */
+  function dueLabel(t) {
+    if (!t.due_on) return "";
+    if (!isOpen(t)) return day(t.due_on);
+    const n = daysTo(t.due_on);
+    if (n < 0) return n === -1 ? "באיחור של יום" : n === -2 ? "באיחור של יומיים" : `באיחור של ${-n} ימים`;
+    return n === 0 ? "היום" : n === 1 ? "מחר" : n < 7 ? day(t.due_on, { weekday: "long" }) : day(t.due_on);
+  }
+  const options = (list, value) => list.map(([v, l]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(l)}</option>`).join("");
+  const statusSelect = (t, attr) => `<select class="status status--${t.status}" ${attr} aria-label="מצב המשימה">${options(Object.entries(STATUS), t.status)}</select>`;
+  function rowHTML(t, who = true) {
+    const late = isOpen(t) && t.due_on && daysTo(t.due_on) < 0;
+    return `<div class="task${isOpen(t) ? "" : " is-closed"}" data-id="${esc(t.id)}">
+      <button type="button" class="task__main" data-task="open">
+        <b>${t.urgent && isOpen(t) ? `<i class="task__flag">דחוף</i>` : ""}<bdi>${esc(t.title)}</bdi></b>
+        <span><i class="task__topic">${esc(t.topic)}</i>${who ? `<i>${t.assignee ? esc(nameOf(t.assignee)) : "לא שויכה"}</i>` : ""}${t.due_on ? `<i class="${late ? "is-bad" : ""}">${dueLabel(t)}</i>` : ""}</span>
+      </button>${statusSelect(t, `data-task="status"`)}</div>`;
+  }
+  const byNeed = (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)
+    || (isOpen(a) ? b.urgent - a.urgent || (a.due_on || "9").localeCompare(b.due_on || "9") : 0)
+    || (b.done_at || b.created_at).localeCompare(a.done_at || a.created_at);
+
+  /* ── the room ── */
+  root.innerHTML = `
+    <section class="card">
+      <div class="chips" data-el="chips" role="group" aria-label="סינון לפי מצב">${skeleton.blocks(1)}</div>
+      <div class="task-tools">
+        <select data-filter="who" aria-label="סינון לפי אחראי"></select>
+        <select data-filter="topic" aria-label="סינון לפי נושא"></select>
+        <select data-filter="due" aria-label="סינון לפי מועד"></select>
+        <input type="search" data-filter="text" placeholder="חיפוש משימה" aria-label="חיפוש משימה">
+      </div>
+      <p class="is-bad" role="alert" data-el="error" hidden></p>
+      <div class="task-list" data-el="list">${skeleton.blocks(5, "sk-item")}</div>
+      <button class="dash-btn full-page-trigger" type="button" data-el="more" hidden>עוד משימות</button>
+    </section>`;
+  const el = Object.fromEntries([...root.querySelectorAll("[data-el]")].map((e) => [e.dataset.el, e]));
+  const fields = Object.fromEntries([...root.querySelectorAll("[data-filter]")].map((e) => [e.dataset.filter, e]));
+  const seen = {};
+  const draw = (name, html, node = el[name]) => { if (seen[name] !== html) { seen[name] = html; node.innerHTML = html; } };
+  const fail = (text) => { el.error.textContent = text || ""; el.error.hidden = !text; };
+
+  const topics = () => [...new Set([...TOPICS, ...(data?.tasks || []).map((t) => t.topic)])];
+  const matches = {
+    who: (t, v) => v === ME ? isMine(t) : v === NOBODY ? !t.assignee : !!t.assignee && nameOf(t.assignee) === v,
+    topic: (t, v) => t.topic === v,
+    due: (t, v) => v === "none" ? !t.due_on : !!t.due_on && (v === "late" ? isOpen(t) && daysTo(t.due_on) < 0 : v === "today" ? daysTo(t.due_on) === 0 : daysTo(t.due_on) >= 0 && daysTo(t.due_on) <= 7),
+    text: (t, v) => `${t.title} ${t.details || ""}`.toLowerCase().includes(v.toLowerCase()),
+    status: (t, v) => v === "all" || (v === "open" ? isOpen(t) : t.status === v),
+  };
+  const passes = (t, keys) => keys.every((k) => !filter[k] || matches[k](t, filter[k]));
+
+  function render() {
+    if (!data) return;
+    /* A remembered filter for a person or topic that is gone would hide everything with no way to see why. */
+    if (filter.who && ![ME, NOBODY, ...names()].includes(filter.who)) filter.who = "";
+    if (filter.topic && !topics().includes(filter.topic)) filter.topic = "";
+    draw("who", options([["", "כל האחראים"], [ME, "המשימות שלי"], ...names().filter((n) => n !== nameOf(data.me)).map((n) => [n, n]), [NOBODY, "לא שויכו"]]), fields.who);
+    draw("topic", options([["", "כל הנושאים"], ...topics().map((x) => [x, x])]), fields.topic);
+    draw("due", options([["", "כל המועדים"], ...Object.entries(DUE)]), fields.due);
+    for (const [k, f] of Object.entries(fields)) if (f.value !== filter[k]) f.value = filter[k];
+
+    const rest = data.tasks.filter((t) => passes(t, ["who", "topic", "due", "text"]));
+    const n = (s) => rest.filter((t) => matches.status(t, s)).length;
+    draw("chips", [["open", "פתוחות"], ...Object.entries(STATUS), ["all", "הכול"]].map(([k, l]) =>
+      `<button type="button" class="chip" data-status="${k}" aria-pressed="${filter.status === k}">${l}<b>${n(k)}</b></button>`).join(""));
+
+    const list = rest.filter((t) => matches.status(t, filter.status)).sort(byNeed), page = list.slice(0, shown);
+    const groups = ORDER.map((s) => [s, page.filter((t) => t.status === s)]).filter(([, g]) => g.length);
+    const filtered = filter.who || filter.topic || filter.due || filter.text;
+    draw("list", list.length ? groups.map(([s, g]) => `<section>${groups.length > 1 ? `<h2 class="task-group">${STATUS[s]}</h2>` : ""}${g.map((t) => rowHTML(t)).join("")}</section>`).join("")
+      : `<div class="empty">${!data.tasks.length ? "אין עדיין משימות. מוסיפים אחת בכפתור +." : filtered ? `אין משימות שמתאימות לסינון.<br><button type="button" class="dash-btn" data-clear>ניקוי הסינון</button>` : filter.status === "open" ? "אין משימות פתוחות." : "אין משימות במצב הזה."}</div>`);
+    el.more.hidden = list.length <= shown;
+  }
+  function setFilter(patch) {
+    Object.assign(filter, patch); shown = STEP;
+    put("task-filter", { ...filter, text: "" }); render();
+  }
+  root.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-status]");
+    if (chip) return setFilter({ status: chip.dataset.status });
+    if (e.target.closest("[data-clear]")) return setFilter({ who: "", topic: "", due: "", text: "" });
+    if (e.target.closest('[data-el="more"]')) { shown += STEP; render(); }
+  });
+  for (const [k, f] of Object.entries(fields)) f.addEventListener(k === "text" ? "input" : "change", () => setFilter({ [k]: f.value.trim() }));
+
+  /* ── the store ── */
+  function changed() { put("tasks", data); render(); listeners.forEach((run) => run()); }
+  function adopt(d) { data = { me: d.me, people: d.people, tasks: d.tasks }; fail(""); changed(); }
+  function took(task, gone) {
+    const at = data.tasks.findIndex((t) => t.id === task.id);
+    if (gone) data.tasks = data.tasks.filter((t) => t.id !== task.id);
+    else data.tasks = at < 0 ? [task, ...data.tasks] : data.tasks.map((t) => t.id === task.id ? task : t);
+    changed();
+  }
+  async function load() {
+    try { adopt(await api("/tasks?_=" + Date.now())); }
+    catch (err) { fail(err.message); if (!data) { el.chips.innerHTML = ""; el.list.innerHTML = ""; delete seen.chips; delete seen.list; } }
+  }
+
+  /* Rows act the same in the room and on the home page. */
+  function bindRows(node, onError) {
+    node.addEventListener("click", (e) => { if (e.target.closest('[data-task="open"]')) openTask(e.target.closest(".task").dataset.id); });
+    node.addEventListener("change", async (e) => {
+      if (e.target.dataset.task !== "status") return;
+      const row = e.target.closest(".task"), id = row.dataset.id, status = e.target.value;
+      e.target.className = `status status--${status}`; e.target.disabled = true; onError("");
+      try {
+        const [{ task }] = await Promise.all([api("/tasks/" + id, { status }), new Promise((r) => setTimeout(r, 260))]);
+        row.classList.add("is-moving"); await new Promise((r) => setTimeout(r, 180));
+        took(task);
+        /* The row may have come back identical in place, so its own marks are undone here. */
+        row.classList.remove("is-moving"); e.target.disabled = false;
+      } catch (err) {
+        const was = data.tasks.find((t) => t.id === id)?.status || "todo";
+        e.target.value = was; e.target.className = `status status--${was}`; e.target.disabled = false; onError(err.message);
+      }
+    });
+  }
+  bindRows(el.list, fail);
+
+  /* ── the fields, in the "+" panel and in the sheet ── */
+  const grow = (t) => { t.style.height = "auto"; if (t.scrollHeight) t.style.height = t.scrollHeight + 2 + "px"; };
+  function fieldsHTML(t) {
+    const who = t.assignee ? nameOf(t.assignee) : "", all = names();
+    if (who && !all.includes(who)) all.push(who);
+    return `
+      <label class="note note--title"><span>המשימה</span><textarea name="title" rows="1" maxlength="200" placeholder="מה צריך לעשות?">${esc(t.title)}</textarea></label>
+      <div class="note-grid">
+        <label class="note"><span>אחראי</span><select name="who">${options([["", "לא שויכה"], ...all.map((n) => [n, n])], who)}</select></label>
+        <label class="note"><span>נושא</span><select name="topic" data-was="${esc(t.topic)}">${options([...new Set([...topics(), t.topic])].map((x) => [x, x]).concat([[NEW_TOPIC, "נושא חדש…"]]), t.topic)}</select></label>
+        <label class="note"><span>מצב</span><select name="status">${options(Object.entries(STATUS), t.status)}</select></label>
+        <label class="note"><span>עד מתי (לא חובה)</span><input name="due_on" type="date" value="${esc(t.due_on || "")}"></label>
+      </div>
+      <label class="switch"><input type="checkbox" name="urgent"${t.urgent ? " checked" : ""}><span>דחוף</span></label>
+      <label class="note"><span>פירוט</span><textarea name="details" rows="2" maxlength="5000" placeholder="פרטים, קישורים, ומה תוקע אם נתקעה">${esc(t.details || "")}</textarea></label>`;
+  }
+  const valueOf = (f) => f.name === "who" ? { assignee: f.value ? (nameOf(shownTask?.assignee) === f.value && shownTask.assignee) || emailFor(f.value) : null }
+    : { [f.name]: f.type === "checkbox" ? f.checked : f.value };
+  /* false when the person changed their mind about a new topic */
+  function topicPicked(select) {
+    if (select.value === NEW_TOPIC) {
+      const name = (prompt("שם הנושא החדש:") || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!name || name === NEW_TOPIC) { select.value = select.dataset.was; return false; }
+      if (![...select.options].some((o) => o.value === name)) select.add(new Option(name, name), select.options.length - 1);
+      select.value = name;
+    }
+    select.dataset.was = select.value; return true;
+  }
+
+  /* ── a new task ── */
+  let blank = "";
+  const formSig = () => JSON.stringify([...form.querySelectorAll("[name]")].map((f) => f.type === "checkbox" ? f.checked : f.value));
+  function newForm() {
+    const who = [ME, ""].includes(filter.who) ? data.me : filter.who === NOBODY ? null : emailFor(filter.who);
+    form.innerHTML = `<h2 class="card__title">משימה חדשה</h2><form class="task-form" novalidate>${fieldsHTML({ title: "", topic: filter.topic || "כללי", status: "todo", assignee: who })}
+      <button class="dash-btn is-primary" type="submit">הוספת המשימה</button><p class="brand-msg" role="status"></p></form>`;
+    blank = formSig();
+  }
+  form.addEventListener("input", (e) => { if (e.target.tagName === "TEXTAREA") grow(e.target); });
+  form.addEventListener("change", (e) => { if (e.target.name === "topic") topicPicked(e.target); });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector("[type=submit]"), msg = form.querySelector(".brand-msg");
+    btn.disabled = true; msg.textContent = "";
+    try {
+      const { task } = await api("/tasks", Object.assign({}, ...[...form.querySelectorAll("[name]")].map(valueOf)));
+      form.innerHTML = "";
+      /* The new task must be seen, so a filter that would hide it is let go. */
+      if (!passes(task, ["who", "topic", "due", "text", "status"])) Object.assign(filter, { who: "", topic: "", due: "", text: "", status: isOpen(task) ? "open" : task.status });
+      put("task-filter", { ...filter, text: "" });
+      took(task); await closeCreate();
+      el.list.querySelector(`[data-id="${task.id}"]`)?.classList.add("is-new");
+    } catch (err) { msg.textContent = err.message; }
+    btn.disabled = false;
+  });
+
+  /* ── one task ── */
+  let shownTask = null, pending = {}, timer = 0, saving = Promise.resolve();
+  const status = (text, bad) => { const s = sheet.body.querySelector("[data-saved]"); if (s) { s.textContent = text; s.classList.toggle("is-bad", !!bad); } };
+  function openTask(id) {
+    const t = data.tasks.find((x) => x.id === id); if (!t) return;
+    shownTask = t; pending = {}; saving = Promise.resolve();
+    const made = new Date(t.created_at).toLocaleDateString("he-IL", { day: "numeric", month: "long", timeZone: "Asia/Jerusalem" });
+    sheet.body.innerHTML = `
+      <header class="sheet__head"><div><h2>משימה</h2><p>${t.created_by ? `נוספה על ידי ${esc(nameOf(t.created_by))}, ` : "נוספה ב-"}${made}</p></div>
+        <button type="button" class="sheet__close" data-do="close" aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div class="sheet__scroll"><p class="meet__hint" role="status" data-saved>השינויים נשמרים לבד.</p>${fieldsHTML(t)}
+        <div class="detail__part"><button class="dash-btn" type="button" data-do="delete">מחיקת המשימה</button></div></div>`;
+    sheet.open("משימה: " + t.title);
+    sheet.body.querySelectorAll("textarea").forEach(grow);
+  }
+  function edited(patch, soon) { Object.assign(pending, patch); status("שומר…"); clearTimeout(timer); timer = setTimeout(() => flush().catch(() => {}), soon ? 0 : 800); }
+  function flush() {
+    clearTimeout(timer);
+    const id = shownTask?.id, patch = pending; pending = {};
+    if (!id || !Object.keys(patch).length) return saving;
+    return (saving = saving.catch(() => {}).then(() => api("/tasks/" + id, patch)).then(
+      ({ task }) => { if (shownTask?.id === id) shownTask = task; took(task); if (!Object.keys(pending).length) status("נשמר"); },
+      (err) => { pending = { ...patch, ...pending }; status("לא נשמר: " + err.message, true); throw err; }));
+  }
+  sheet.body.addEventListener("input", (e) => {
+    if (e.target.tagName !== "TEXTAREA") return;
+    grow(e.target); edited(valueOf(e.target));
+  });
+  sheet.body.addEventListener("change", (e) => {
+    const f = e.target;
+    if (!f.name || f.tagName === "TEXTAREA" || (f.name === "topic" && !topicPicked(f))) return;
+    edited(valueOf(f), true);
+  });
+  sheet.body.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-do]"); if (!btn) return;
+    if (btn.dataset.do === "close") return sheet.close();
+    if (!confirm("למחוק את המשימה? אי אפשר לשחזר אותה.")) return;
+    btn.disabled = true;
+    try {
+      clearTimeout(timer); pending = {}; await saving.catch(() => {}); pending = {};
+      const t = shownTask; await api(`/tasks/${t.id}/delete`, {});
+      await sheet.close(); took(t, true);
+    } catch (err) { status(err.message, true); btn.disabled = false; }
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flush().catch(() => {}); });
+  sheet.beforeClose = async () => {
+    try { await flush(); } catch { if (!confirm("השינויים האחרונים לא נשמרו. לסגור בכל זאת?")) return false; }
+    clearTimeout(timer); pending = {}; shownTask = null; saving = Promise.resolve();
+    return true;
+  };
+
+  return {
+    refresh: load,
+    show() { const kept = !data && get("tasks"); if (kept) adopt(kept); load(); },
+    async opened() {
+      if (!data) { form.innerHTML = skeleton.blocks(3, "sk-item"); await load(); }
+      if (!data) { form.innerHTML = `<p class="is-bad">${esc(el.error.textContent)}</p>`; return; }
+      if (!form.querySelector("form") || formSig() === blank) newForm();   // half-written words stay
+      form.querySelectorAll("textarea").forEach(grow);
+      if (matchMedia("(hover: hover)").matches) form.querySelector("[name=title]").focus({ preventScroll: true });
+    },
+    /* for the home page */
+    adopt, bindRows, rowHTML, setFilter, ME, byNeed, isOpen, daysTo,
+    mine: () => data ? data.tasks.filter(isMine) : [],
+    onChange: (run) => listeners.push(run),
+  };
+};
+
+/* ── The home page: whoever is signed in sees their own tasks ─────────────── */
+window.PearHome = (root, { api, esc, skeleton, get, put, tasks, go }) => {
+  const TOP = 6;
+  const tz = { timeZone: "Asia/Jerusalem" };
+  const num = (n) => Number(n || 0).toLocaleString("en-US");
+  root.innerHTML = `
+    <header class="hello" data-el="hello">${skeleton.blocks(1, "sk-hello")}</header>
+    <div class="home-grid">
+      <section class="card home-tasks">
+        <div class="agenda__head"><h2 class="card__title">המשימות שלי</h2><button class="dash-btn" type="button" data-go="tasks">כל המשימות</button></div>
+        <p class="is-bad" role="alert" data-el="error" hidden></p>
+        <div data-el="tasks">${skeleton.blocks(4, "sk-item")}</div>
+      </section>
+      <div class="home-side">
+        <section class="card next" data-el="next">${skeleton.blocks(1, "sk-next")}</section>
+        <section class="card"><h2 class="card__title">במספרים</h2><div class="home-stats" data-el="stats">${skeleton.blocks(4, "sk-tile")}</div></section>
+      </div>
+    </div>`;
+  const el = Object.fromEntries([...root.querySelectorAll("[data-el]")].map((e) => [e.dataset.el, e]));
+  const seen = {};
+  const draw = (name, html) => { if (seen[name] !== html) { seen[name] = html; el[name].innerHTML = html; } };
+  const fail = (text) => { el.error.textContent = text || ""; el.error.hidden = !text; };
+  let data = null;
+
+  const count = (n, one, many) => n === 1 ? one : `${n} ${many}`;
+  function hello() {
+    const hour = +new Intl.DateTimeFormat("en-GB", { ...tz, hour: "2-digit", hourCycle: "h23" }).format(new Date());
+    const part = hour < 5 ? "לילה טוב" : hour < 12 ? "בוקר טוב" : hour < 17 ? "צהריים טובים" : hour < 21 ? "ערב טוב" : "לילה טוב";
+    const mine = tasks.mine().filter(tasks.isOpen), due = mine.filter((t) => t.due_on && tasks.daysTo(t.due_on) <= 0).length;
+    const line = data.tasks.error ? "" : !mine.length ? "אין לך משימות פתוחות." : `${count(mine.length, "משימה פתוחה אחת", "משימות פתוחות")}${due ? `, ${count(due, "אחת מהן להיום או באיחור", "מהן להיום או באיחור")}` : ""}.`;
+    return `<p>${new Date().toLocaleDateString("he-IL", { ...tz, weekday: "long", day: "numeric", month: "long" })}</p>
+      <h2>${part}, <bdi>${esc(data.name)}</bdi><button type="button" data-rename aria-label="שינוי השם שלי"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20z"/></svg></button></h2>
+      <p>${line}</p>`;
+  }
+  function next() {
+    const { value: m, error } = data.meeting;
+    if (error) return `<h2>הפגישה הקרובה</h2><p>${esc(error)}</p>`;
+    if (!m) return `<h2>הפגישה הקרובה</h2><p>אין פגישות קרובות.</p><button class="dash-btn" type="button" data-go="meetings">ליומן</button>`;
+    const min = Math.round((Date.parse(m.starts_at) - Date.now()) / 60_000), n = tasks.daysTo(m.date);
+    const when = min <= 0 ? "עכשיו" : min < 60 ? `בעוד ${count(min, "דקה", "דקות")}` : n === 0 ? "היום" : n === 1 ? "מחר" : n === 2 ? "בעוד יומיים" : `בעוד ${n} ימים`;
+    return `<div class="next__top"><h2>הפגישה הקרובה</h2><span>${when}</span></div>
+      <b class="next__brand"><bdi>${esc(m.brand_name)}</bdi></b>
+      <p>${new Date(m.starts_at).toLocaleDateString("he-IL", { ...tz, weekday: "long", day: "numeric", month: "long" })} בשעה ${esc(m.time)}, ${m.duration_min} דקות</p>
+      <p>${esc(m.contact_name)}${m.meeting_type ? ` · ${esc(m.meeting_type)}` : ""}${m.status === "sent" ? "" : " · ההזמנה עוד לא נשלחה"}</p>
+      ${m.purpose ? `<p class="next__why">${esc(m.purpose)}</p>` : ""}
+      <div class="next__do">${m.meet_link && m.status === "sent" ? `<a class="dash-btn is-primary" href="${esc(m.meet_link)}" target="_blank" rel="noopener">כניסה ל-Meet</a>` : ""}
+        <button class="dash-btn" type="button" data-meeting="${esc(m.id)}">פרטים והכנה</button></div>`;
+  }
+  function stats() {
+    const tile = (n, label, note, to) => `<button type="button" class="home-stat" data-go="${to}"><b>${n}</b><span>${label}</span><small>${note}</small></button>`;
+    const mine = tasks.mine(), week = Date.now() - 7 * 86_400_000, s = data.stats.value;
+    const done = mine.filter((t) => t.status === "done" && Date.parse(t.done_at) > week).length, stuck = mine.filter((t) => t.status === "stuck").length;
+    const change = s && (s.before ? `${s.week >= s.before ? "+" : "−"}${Math.abs(Math.round((s.week / s.before - 1) * 100))}% מהשבוע הקודם` : "אין נתון מהשבוע הקודם");
+    return [
+      ...(data.tasks.error ? [] : [tile(done, "משימות שגמרתי", "ב-7 ימים", "done"), tile(stuck, "משימות שנתקעו", "מהמשימות שלי", "stuck")]),
+      ...(s ? [tile(num(s.week), "מדידות ב-7 ימים", change, "overview")] : []),
+      ...(s && s.replies != null ? [tile(num(s.replies), "ענו באאוטריץ׳", s.accepted == null ? "" : `${num(s.accepted)} אישרו, מתחילת הפעילות`, "outreach")] : []),
+    ].join("") || `<p class="empty">${esc(data.stats.error || "")}</p>`;
+  }
+  function render() {
+    if (!data) return;
+    draw("hello", hello()); draw("next", next()); draw("stats", stats());
+    const open = tasks.mine().filter(tasks.isOpen).sort(tasks.byNeed);
+    draw("tasks", data.tasks.error ? `<p class="empty">${esc(data.tasks.error)}</p>` : open.length
+      ? open.slice(0, TOP).map((t) => tasks.rowHTML(t, false)).join("") + (open.length > TOP ? `<button class="dash-btn full-page-trigger" type="button" data-go="mine">עוד ${open.length - TOP}</button>` : "")
+      : `<p class="empty">אין משימות פתוחות על שמך.</p>`);
+  }
+  function take(d) {
+    data = d;
+    if (d.tasks.value) tasks.adopt({ me: d.me, ...d.tasks.value });   // renders this page too
+    render();
+  }
+  async function load() {
+    try { const d = await api("/home?_=" + Date.now()); fail(""); take(d); put("home", d); }
+    catch (err) { fail(err.message); if (!data) for (const k of ["hello", "tasks", "next", "stats"]) { delete seen[k]; draw(k, k === "next" ? `<h2>הפגישה הקרובה</h2><p>לא נטען.</p>` : ""); } }
+  }
+  tasks.onChange(render);
+  tasks.bindRows(el.tasks, fail);
+
+  root.addEventListener("click", async (e) => {
+    const to = e.target.closest("[data-go]")?.dataset.go, meeting = e.target.closest("[data-meeting]")?.dataset.meeting;
+    if (meeting) return go("meetings", meeting);
+    if (to === "mine" || to === "done" || to === "stuck") { tasks.setFilter({ who: tasks.ME, topic: "", due: "", text: "", status: to === "mine" ? "open" : to }); return go("tasks"); }
+    if (to) return go(to);
+    if (!e.target.closest("[data-rename]")) return;
+    const name = (prompt("איך לקרוא לך?", data.name) || "").trim();
+    if (!name || name === data.name) return;
+    try { await api("/home/name", { name }); await load(); } catch (err) { fail(err.message); }
+  });
+
+  return { refresh: load, show() { const kept = !data && get("home"); if (kept) take(kept); else render(); load(); } };
+};

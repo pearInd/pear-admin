@@ -391,7 +391,11 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
   });
 
   edit(null);
+  /* A meeting picked on the home page opens as soon as the list has it. */
+  let wanted = null;
+  function openWanted() { if (wanted && data?.meetings.some((m) => m.id === wanted)) { const id = wanted; wanted = null; openMeeting(id); } }
   return {
+    reveal(id) { wanted = id; },
     refresh: load,
     /* The "+" panel is opening: an untouched form takes the day that is picked, and the brands are fetched. */
     opened() {
@@ -406,7 +410,7 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
       const kept = !data && get("meetings");
       if (kept) render(kept);
       if (!brands.length) setBrands(get("brands") || []);
-      load();
+      openWanted(); load().then(() => { openWanted(); wanted = null; });
     },
   };
 };

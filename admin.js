@@ -249,6 +249,14 @@
       </div>
       <p class="sidebar__section">חדרים</p>
       <nav class="sidebar__nav">
+        <button type="button" class="nav-item" data-view="home" data-super hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5zM9.5 21v-6h5v6"/></svg>
+          <span><b><em>דף ה</em>בית</b><small>Home</small></span>
+        </button>
+        <button type="button" class="nav-item" data-view="tasks" data-super hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5l1.8 1.8L9 5M4 16.5l1.8 1.8L9 15M13 7h7M13 17h7"/></svg>
+          <span><b>משימות</b><small>Tasks</small></span>
+        </button>
         <button type="button" class="nav-item is-active" data-view="overview" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
           <span><b>סקירה</b><small>Overview</small></span>
@@ -303,6 +311,8 @@
         </button>
       </header>
 
+      <div id="viewHome" dir="rtl" class="view" hidden></div>
+      <div id="viewTasks" dir="rtl" class="view" hidden></div>
       <div id="viewOverview" dir="rtl" class="view">
       <section class="card">
         <h2 class="card__title">מבט כללי</h2>
@@ -488,10 +498,11 @@
     <!-- Outside the shell, which goes inert while one of these is open. -->
     <div class="sheet-back" id="sheetBack"></div>
     <section class="sheet sheet--detail" id="detailSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
+    <section class="sheet sheet--detail" id="taskSheet" role="dialog" aria-modal="true" dir="rtl" tabindex="-1" inert></section>
     <section class="sheet sheet--create" id="createSheet" role="dialog" aria-label="יצירה" dir="rtl" tabindex="-1" inert>
-      <div class="seg" role="group" aria-label="מה ליצור"><button type="button" data-create="meeting">פגישה</button><button type="button" data-create="brand">מותג ומפתח</button></div>
       <div class="sheet__scroll">
-        <div id="createMeeting"></div>
+        <div id="createMeeting" hidden></div>
+        <div id="createTask" hidden></div>
         <div id="createBrand" hidden>
           <h2 class="card__title">מותג חדש</h2>
           <form id="brandCreate" class="brand-form" novalidate>
@@ -505,7 +516,7 @@
         </div>
       </div>
     </section>
-    <button type="button" class="fab" id="fab" data-super hidden aria-label="יצירת פגישה או מותג" aria-expanded="false" aria-controls="createSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
+    <button type="button" class="fab" id="fab" hidden aria-expanded="false" aria-controls="createSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
   }
 
   /* ── Show login form - email + password against Supabase Auth ───────────────
@@ -1052,6 +1063,7 @@
 
     /* Analytics room state: the two payloads PearCharts draws from. */
     let lastDist = null, lastHes = null, currentView = "overview";
+    let leftFirstView = false;                         // someone already picked a room by hand
     const openedOn = location.hash.replace("#", "");   // read before showView() rewrites the hash
 
     /* paint() draws a value only when it differs from the one on screen. */
@@ -1181,7 +1193,8 @@
         $("storeFilterWrap").hidden = true;
         forgetStore();
         if (VIEWS[currentView].super) showView("overview");
-      } else if (!was && VIEWS[openedOn]?.super) showView(openedOn);   // a direct link, now that the role is known
+      } else if (!was && !leftFirstView && (!VIEWS[openedOn] || VIEWS[openedOn].super)) showView(openedOn);   // home, or a direct link, now that the role is known
+      syncFab();
       syncClearButton();
     }
 
@@ -1543,11 +1556,13 @@
        (admin-charts.js). The choice lives in the URL hash so a refresh or a
        shared link opens the same room. */
     const VIEWS = {
+      home:      { el: "viewHome",      title: "דף הבית", super: true },
+      tasks:     { el: "viewTasks",     title: "משימות", super: true, create: "task" },
       overview:  { el: "viewOverview",  title: "סקירה" },
       analytics: { el: "viewAnalytics", title: "גרפים ואנליטיקה" },
-      brands:    { el: "viewBrands",    title: "מותגים ומפתחות", super: true },
+      brands:    { el: "viewBrands",    title: "מותגים ומפתחות", super: true, create: "brand" },
       outreach:  { el: "viewOutreach",  title: "אאוטריץ׳", super: true },
-      meetings:  { el: "viewMeetings",  title: "פגישות", super: true },
+      meetings:  { el: "viewMeetings",  title: "פגישות", super: true, create: "meeting" },
     };
 
     /* The two rooms of their own files (admin-outreach.js, admin-meetings.js). */
@@ -1600,17 +1615,26 @@
       return self;
     }
     const detailSheet = makeSheet($("detailSheet")), createSheet = makeSheet($("createSheet"));
-    function pickCreate(what) {
-      $("createMeeting").hidden = what !== "meeting"; $("createBrand").hidden = what !== "brand";
-      document.querySelectorAll("[data-create]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.create === what)));
+    /* The "+" belongs to the room: it adds what that room holds, and a room that holds nothing has none. */
+    const CREATE = { meeting: "createMeeting", brand: "createBrand", task: "createTask" };
+    const CREATE_LABEL = { meeting: "פגישה חדשה", brand: "מותג ומפתח חדשים", task: "משימה חדשה" };
+    function syncFab() {
+      const what = isSuperAdmin && VIEWS[currentView].create;
+      fab.hidden = !what;
+      if (what) fab.setAttribute("aria-label", CREATE_LABEL[what]);
     }
-    function openCreate(what) { pickCreate(what); createSheet.open(); if (what === "meeting") rooms.meetings.opened(); }
-    fab.addEventListener("click", () => openSheet === createSheet ? createSheet.close() : openCreate(currentView === "brands" ? "brand" : "meeting"));
+    function openCreate(what) {
+      Object.entries(CREATE).forEach(([k, id]) => { $(id).hidden = k !== what; });
+      createSheet.open(CREATE_LABEL[what]); rooms[what + "s"]?.opened?.();
+    }
+    fab.addEventListener("click", () => openSheet === createSheet ? createSheet.close() : openCreate(VIEWS[currentView].create));
     back.addEventListener("click", () => openSheet?.close());
-    document.querySelectorAll("[data-create]").forEach((b) => b.addEventListener("click", () => openCreate(b.dataset.create)));
     document.onkeydown = (e) => { if (e.key === "Escape" && openSheet) openSheet.close(); };
 
+    const tasksRoom = window.PearTasks?.($("viewTasks"), { ...roomContext, form: $("createTask"), sheet: makeSheet($("taskSheet")), closeCreate: () => createSheet.close() });
     const rooms = {
+      tasks: tasksRoom,
+      home: tasksRoom && window.PearHome?.($("viewHome"), { ...roomContext, tasks: tasksRoom, go(view, id) { if (id) rooms.meetings.reveal(id); showView(view); } }),
       outreach: window.PearOutreach?.($("viewOutreach"), roomContext),
       meetings: window.PearMeetings?.($("viewMeetings"), { ...roomContext, form: $("createMeeting"), sheet: detailSheet, compose: () => openCreate("meeting"), closeCreate: () => createSheet.close() }),
     };
@@ -1630,7 +1654,7 @@
     }
 
     function showView(name) {
-      if (!VIEWS[name] || (VIEWS[name].super && !isSuperAdmin)) name = "overview";
+      if (!VIEWS[name] || (VIEWS[name].super && !isSuperAdmin)) name = isSuperAdmin ? "home" : "overview";
       const same = currentView === name;
       currentView = name;
       Object.entries(VIEWS).forEach(([k, v]) => { const el = $(v.el); if (el) el.hidden = k !== name; });
@@ -1639,8 +1663,10 @@
         b.classList.toggle("is-active", on);
         if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
       });
+      if (!same) openSheet?.close();
+      syncFab();
       const t = $("viewTitle"); if (t) t.textContent = VIEWS[name].title;
-      try { history.replaceState(null, "", name === "overview" ? location.pathname + location.search : "#" + name); } catch {}
+      try { history.replaceState(null, "", name === (isSuperAdmin ? "home" : "overview") ? location.pathname + location.search : "#" + name); } catch {}
       if (name === "analytics") renderAnalytics();
       if (name === "brands") loadBrands();
       rooms[name]?.show();
@@ -1648,7 +1674,7 @@
     }
 
     document.querySelectorAll(".sidebar .nav-item").forEach((b) =>
-      b.addEventListener("click", () => showView(b.dataset.view)));
+      b.addEventListener("click", () => { leftFirstView = true; showView(b.dataset.view); }));
     window.addEventListener("hashchange", () => { if (shownFor === email) showView(location.hash.replace("#", "")); });
 
     /* ── Brands: keys, domains, limits, usage (lib/brands.js on the server) ── */
