@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanTask, createTaskHandlers, defaultName } from "../lib/tasks.js";
+import { cleanNote, cleanTask, createTaskHandlers, defaultName } from "../lib/tasks.js";
 
 const A = ["yair@pear.test", "itai@pear.test"], NOW = Date.parse("2026-12-31T08:00:00Z");
 const ID = "10fc3fff-37b4-4206-89d5-b48b3a19522a";
 
 test("a task is checked: a title, a known status, an admin, a real day", () => {
-  assert.deepEqual(cleanTask({ title: "  a \n b ", assignee: "Yair@pear.test", topic: "", due_on: "" }, A, true),
-    { title: "a b", assignee: "yair@pear.test", topic: "כללי", due_on: null });
+  assert.deepEqual(cleanTask({ title: "  a \n b ", assignees: ["Yair@pear.test", "yair@pear.test", A[1]], topic: "", due_on: "" }, A, true),
+    { title: "a b", assignees: A, topic: "כללי", due_on: null });
   assert.deepEqual(cleanTask({ status: "stuck" }, A, false), { status: "stuck" });
-  for (const bad of [{}, { title: " " }, { title: "x".repeat(201) }, { title: "a", status: "x" }, { title: "a", assignee: "other@x.co" },
+  for (const bad of [{}, { title: " " }, { title: "x".repeat(201) }, { title: "a", status: "x" }, { title: "a", assignees: [A[0], "other@x.co"] }, { title: "a", assignees: "x" },
     { title: "a", due_on: "2027-02-30" }, { title: "a", due_on: "soon" }]) assert.throws(() => cleanTask(bad, A, true), JSON.stringify(bad));
 });
 
@@ -30,13 +30,58 @@ const call = async (h, req) => {
 };
 const make = (db) => createTaskHandlers({ getClient: () => db, adminEmails: A, now: () => NOW, log: { error() {} } });
 
-test("done stamps the time, reopening clears it, other edits leave it alone", async () => {
-  const db = fake(() => ({ data: [{ id: ID }] })), t = make(db);
-  await call(t.save, { params: { id: ID }, body: { status: "done" } });
-  await call(t.save, { params: { id: ID }, body: { status: "doing" } });
-  await call(t.save, { params: { id: ID }, body: { title: "a" } });
-  const sent = db.seen.map(([, c]) => c[0][1].done_at);
-  assert.deepEqual(sent, [new Date(NOW).toISOString(), null, undefined]);
+/* One task with a history: what was written, and what the task became. */
+function one(task) {
+  const wrote = [];
+  const db = fake((table, calls) => {
+    const arg = (k) => calls.find((c) => c[0] === k)?.[1];
+    if (table === "admin_people") return { data: [] };
+    if (table === "tasks") { const p = arg("update"); if (p) Object.assign(task, p); return { data: [{ ...task }] }; }
+    const row = arg("insert"); if (row) wrote.push([table, row]);
+    return { data: row ? [{ id: ID, ...row }] : [] };
+  });
+  return { task, wrote, t: make(db) };
+}
+const JPEG = "data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]).toString("base64");
+
+test("done needs proof; the proof is kept, the time is stamped, and reopening clears it", async () => {
+  const { task, wrote, t } = one({ id: ID, status: "doing", assignees: [A[1]] });
+  const set = (body) => call(t.save, { params: { id: ID }, body });
+  for (const proof of [undefined, { body: "  " }, { image: "data:text/html;base64,AAAA" }]) assert.equal((await set({ status: "done", proof })).code, 400);
+  assert.deepEqual([task.status, wrote.length], ["doing", 0]);
+  assert.equal((await set({ status: "done", proof: { image: JPEG } })).code, 200);
+  assert.deepEqual([task.status, task.done_at, wrote.map(([n, r]) => [n, r.kind ?? r.mime])], ["done", new Date(NOW).toISOString(), [["task_notes", "proof"], ["task_images", "image/jpeg"]]]);
+  await set({ title: "a" }); assert.equal(task.done_at, new Date(NOW).toISOString());
+  await set({ status: "doing" });
+  assert.deepEqual([task.done_at, wrote.at(-1)[1].kind], [null, "event"]);
+  assert.equal((await call(t.save, { body: { title: "a", status: "done" } })).code, 400);
+});
+
+test("taking a finished task: mine alone, open again, and the notes say who had it", async () => {
+  const { task, wrote, t } = one({ id: ID, status: "done", done_at: "x", assignees: [A[1]] });
+  await call(t.take, { params: { id: ID } });
+  assert.deepEqual([task.assignees, task.status, task.done_at], [[A[0]], "doing", null]);
+  assert.match(wrote[0][1].body, /איתי.*נפתחה מחדש/);
+  const open = one({ id: ID, status: "waiting", assignees: [] }); await call(open.t.take, { params: { id: ID } });
+  assert.equal(open.task.status, "waiting");
+});
+
+test("a note: words or a real picture; the author is the caller; only my own can go", async () => {
+  assert.throws(() => cleanNote({}, "x")); assert.throws(() => cleanNote({ image: JPEG.replace("jpeg", "png") }, "x"));
+  assert.throws(() => cleanNote({ image: "data:image/svg+xml;base64,PHN2Zz4=" }, "x"));
+  const { wrote, t } = one({ id: ID, status: "todo", assignees: [] });
+  await call(t.addNote, { params: { id: ID }, body: { body: " שלום ", author: A[1], kind: "proof" } });
+  assert.deepEqual([wrote[0][1].author, wrote[0][1].kind, wrote[0][1].body], [A[0], "note", "שלום"]);
+  const db = fake(() => ({ data: [] })); assert.equal((await call(make(db).removeNote, { params: { id: ID } })).code, 404);
+  assert.deepEqual(db.seen[0][1].filter((c) => c[0] === "eq").map((c) => c.slice(1)), [["id", ID], ["author", A[0]], ["kind", "note"]]);
+});
+
+test("the list: a v21 row keeps its one assignee, notes are counted, a missing notes table costs only the notes", async () => {
+  const rows = (table) => table === "tasks" ? { data: [{ id: ID, assignee: A[1] }] } : table === "admin_people" ? { data: [] } : null;
+  const with_ = await call(make(fake((n) => rows(n) || { data: [{ task_id: ID, author: A[1], created_at: "1" }, { task_id: ID, author: A[0], created_at: "2" }] })).list, {});
+  assert.deepEqual(with_.body.tasks, [{ id: ID, assignees: [A[1]], notes: { n: 2, last_by: A[0], last_at: "2" } }]);
+  const without = await call(make(fake((n) => rows(n) || { error: { code: "PGRST205", message: "x" } })).list, {});
+  assert.deepEqual(without.body.tasks[0].notes, { n: 0 });
 });
 
 test("the home page: a missing tasks table does not hide the meeting or the numbers", async () => {
@@ -62,8 +107,8 @@ test("names: the chosen one, else from the address; renaming touches only the ca
   assert.equal((await call(t.rename, { body: { name: " " } })).code, 400);
 });
 
-test("a missing table names v21; a task that is gone is a 404", async () => {
+test("a missing table names v22; a task that is gone is a 404", async () => {
   const gone = await call(make(fake(() => ({ data: [] }))).remove, { params: { id: ID } });
   const missing = await call(make(fake(() => ({ error: { code: "42P01", message: "x" } }))).list, {});
-  assert.equal(gone.code, 404); assert.equal(missing.code, 503); assert.match(missing.body.message, /supabase_setup_v21/);
+  assert.equal(gone.code, 404); assert.equal(missing.code, 503); assert.match(missing.body.message, /supabase_setup_v22/);
 });

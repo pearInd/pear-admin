@@ -75,8 +75,8 @@ test("the refresh token is unreadable without the secret; the OAuth state is sig
   const s = seal("token", "secret");
   assert.equal(unseal(s, "secret"), "token");
   assert.throws(() => unseal(s, "other"));
-  const state = signState("a@b.co", "secret", NOW);
-  assert.equal(readState(state, "secret", NOW), "a@b.co");
+  const state = signState("a@b.co", "secret", NOW, "n1");
+  assert.deepEqual(readState(state, "secret", NOW), { email: "a@b.co", nonce: "n1" });
   assert.equal(readState(state, "secret", NOW + 11 * 60_000), null);
   assert.equal(readState(state, "other", NOW), null);
   assert.equal(readState("x", "secret", NOW), null);
@@ -126,6 +126,18 @@ test("send: no mail without an event, and a refusal of ours leaves a draft", asy
   const past = { ...stored(), starts_at: "2026-12-01T08:00:00.000Z" };
   assert.deepEqual(await press(past, { insertEvent: never }), { status: 502, mails: [] });
   assert.equal(past.status, "draft");
+});
+
+test("send: the sender's own calendar; a retry by someone else returns to the calendar that may hold the event", async () => {
+  const row = stored(), asked = [];
+  const accessToken = async (who) => { asked.push(who); return "t"; };
+  await press(row, { accessToken, insertEvent: async () => { throw new Error("socket hang up"); } });
+  assert.deepEqual([asked, row.calendar_of], [["a"], "a"]);
+  row.calendar_of = "b"; await press(row, { accessToken, insertEvent: async (_t, e) => ({ ...e, hangoutLink: "https://m" }) });
+  assert.deepEqual([asked, row.status], [["a", "b"], "sent"]);
+  const refused = stored();
+  await press(refused, { insertEvent: async () => { throw new GoogleError("no", 403); } });
+  assert.equal(refused.calendar_of, null);
 });
 
 test("our notes stay ours: not in the mail, the .ics, the event or the invite prompt", async () => {

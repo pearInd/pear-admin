@@ -5,15 +5,8 @@
    alone, after a confirmation that names who gets it. Type, purpose, highlights, notes and the
    preparation are ours: they never enter the mail or the calendar event.
    ============================================================================= */
-window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compose, closeCreate }) => {
+window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, go, prefs, compose, closeCreate }) => {
   const STATUS = { draft: "טיוטה", sending: "בשליחה", sent: "נשלחה", failed: "השליחה נכשלה", cancelled: "בוטלה" };
-  const GOOGLE = {
-    connected: "Google חובר.", unconfigured: "חסרים GOOGLE_CLIENT_ID ו-GOOGLE_CLIENT_SECRET בשרת.",
-    expired: "החיבור לא הושלם בזמן. אפשר לנסות שוב.", denied: "החיבור בוטל במסך של Google.",
-    no_permission: "לא ניתנה הרשאה ליומן. יש לחבר שוב ולסמן את ההרשאה במסך של Google.",
-    api_disabled: "Google Calendar API לא מופעל בפרויקט ה-Google Cloud.", no_table: "יש להריץ קודם את supabase_setup_v20.sql.",
-    failed: "החיבור ל-Google נכשל. אפשר לנסות שוב.",
-  };
   const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 
   /* The list grows by itself: a type typed once is offered again, with the purpose it last had. */
@@ -45,6 +38,7 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
         <label class="brand-field"><span>מטרה (רק אצלנו)</span><textarea name="purpose" rows="2" maxlength="1000"></textarea></label>
         <label class="brand-field"><span>תאריך</span><input name="date" type="date" min="${today()}"></label>
         <label class="brand-field"><span>שעה (שעון ישראל)</span><input name="time" type="time" step="300"></label>
+        <p class="meet__hint meet__wide" role="status" data-el="hours" hidden></p>
         <label class="brand-field"><span>משך</span><select name="duration_min"><option value="15">15 דקות</option><option value="30" selected>30 דקות</option><option value="45">45 דקות</option><option value="60">שעה</option><option value="90">שעה וחצי</option></select></label>
         <fieldset class="brand-field lang"><legend>שפת ההזמנה</legend><div>
           <label><input type="radio" name="lang" value="he" checked><span>עברית</span></label>
@@ -73,13 +67,12 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
 
   /* ── drawing ── */
   function google(g) {
-    const state = g.connected ? `היומן מחובר: <bdi>${esc(g.email)}</bdi>` : "היומן עדיין לא מחובר";
-    const help = !g.configured ? `${GOOGLE.unconfigured} כתובת ההפניה שיש לרשום ב-Google: <bdi dir="ltr">${esc(g.redirect_uri)}</bdi>`
-      : g.connected ? "האירוע וקישור ה-Meet נוצרים ביומן הזה. ההזמנה יוצאת במייל מ-yair@pear-ai.io, עם העתק לאיתי."
-      : "יש להתחבר עם חשבון ה-Google שבו מנוהל היומן. הכתובת הזאת לא מוצגת ללקוח.";
+    const text = g.missingTable ? ["היומן עדיין לא זמין", "יש להריץ את supabase_setup_v22.sql ב-Supabase."]
+      : g.connected ? [`היומן שלך מחובר: <bdi>${esc(g.email)}</bdi>`, "האירוע וקישור ה-Meet נוצרים ביומן הזה. ההזמנה יוצאת במייל מ-yair@pear-ai.io, עם העתק לאיתי."]
+      : ["היומן שלך עדיין לא מחובר", "כדי לשלוח הזמנות צריך לחבר את Google בעמוד האישי."];
     return `<span class="google__dot${g.connected ? " is-on" : ""}" aria-hidden="true"></span>
-      <div><b>${state}</b><p>${help}</p>${notice ? `<p class="google__notice">${esc(notice)}</p>` : ""}</div>
-      ${g.configured ? `<button class="dash-btn${g.connected ? "" : " is-primary"}" type="button" data-act="connect">${g.connected ? "חיבור מחדש" : "חיבור Google"}</button>` : ""}`;
+      <div><b>${text[0]}</b><p>${text[1]}</p>${notice ? `<p class="google__notice">${esc(notice)}</p>` : ""}</div>
+      ${g.connected ? "" : `<button class="dash-btn is-primary" type="button" data-act="connect">לעמוד האישי</button>`}`;
   }
 
   const isPast = (m) => Date.parse(m.starts_at) + m.duration_min * 60_000 < Date.now();
@@ -165,11 +158,25 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
       for (const k of ["brand_name", "site_domain", "contact_name", "contact_email", "extra_email", "date", "time", "duration_min", "lang", "purpose", "subject", "invite_text"]) f[k].value = m[k] ?? "";
     }
     fillTypes(f.meeting_type, m ? m.meeting_type || Object.keys(TYPES)[0] : Object.keys(TYPES)[0]);
+    usual(!m);
     if (!m) { f.purpose.value = purposeOf(f.meeting_type.value); if (cal?.picked >= today()) f.date.value = cal.picked; }
     written = "";
     el.heading.textContent = m ? `פגישה עם ${m.brand_name}` : "פגישה חדשה";
     el.reset.hidden = !m; el.source.textContent = "";
     showText(!!m); say("");
+  }
+
+  /* The usual length, language and hours, from the personal page. A meeting that exists keeps its own. */
+  let mine = {};
+  function usual(isNew) {
+    if (isNew) { if (mine.meeting_duration) f.duration_min.value = mine.meeting_duration; if (mine.meeting_lang) f.lang.value = mine.meeting_lang; }
+    hours();
+  }
+  function hours() {
+    const day = f.date.value && new Date(f.date.value + "T00:00:00Z").getUTCDay(), t = f.time.value, off = day !== "" && mine.work_days?.length && !mine.work_days.includes(day);
+    const late = t && ((mine.work_from && t < mine.work_from) || (mine.work_to && t >= mine.work_to));
+    el.hours.textContent = off ? "היום הזה לא מסומן בימי העבודה שלך." : late ? "השעה הזאת מחוץ לשעות העבודה שלך." : "";
+    el.hours.hidden = !el.hours.textContent;
   }
 
   async function save() {
@@ -179,7 +186,7 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
   }
 
   const actions = {
-    async connect() { location.href = (await api("/google/connect", {})).url; },
+    connect() { go("profile"); },
 
     async prepare() {
       const now = f.invite_text.value.trim();
@@ -199,7 +206,7 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
 
     async send() {
       const v = values();
-      if (!data?.google.connected) throw new Error("יש לחבר את Google לפני השליחה.");
+      if (!data?.google.connected) throw new Error("יש לחבר את Google בעמוד האישי לפני השליחה.");
       const m = await save();
       const extra = m.extra_email ? `\nועותק נסתר אל ${m.extra_email}` : "";
       const [y, mo, d] = m.date.split("-");
@@ -385,6 +392,7 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
   root.addEventListener("click", press); form.addEventListener("click", press);
   f.meeting_type.addEventListener("change", () => typeChanged(f.meeting_type, f.purpose));
   el.form.addEventListener("submit", (e) => e.preventDefault());
+  f.date.addEventListener("input", hours); f.time.addEventListener("input", hours);
   f.brand_name.addEventListener("input", () => {
     const b = brands.find((x) => x.name === f.brand_name.value);
     if (b?.allowed_domains?.[0]) f.site_domain.value = b.allowed_domains[0];
@@ -399,14 +407,14 @@ window.PearMeetings = (root, { api, esc, skeleton, get, put, form, sheet, compos
     refresh: load,
     /* The "+" panel is opening: an untouched form takes the day that is picked, and the brands are fetched. */
     opened() {
-      if (!editing && !f.brand_name.value && !f.contact_name.value) edit(null);
+      const untouched = !editing && !f.brand_name.value && !f.contact_name.value;
+      if (untouched) edit(null);
+      prefs().then((p) => { mine = p; usual(untouched && !f.brand_name.value); }, () => { /* no personal page yet: the form's own defaults */ });
       if (!brands.length) setBrands(get("brands") || []);
       if (!data) load();
       grow(f.purpose);
     },
     show() {
-      const back = new URLSearchParams(location.search).get("google");
-      if (back) { notice = GOOGLE[back] || GOOGLE.failed; history.replaceState(null, "", location.pathname + "#meetings"); }
       const kept = !data && get("meetings");
       if (kept) render(kept);
       if (!brands.length) setBrands(get("brands") || []);

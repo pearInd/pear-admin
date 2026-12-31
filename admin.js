@@ -278,6 +278,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10.5h18M9 15.5l2 2 4-4"/></svg>
           <span><b>פגישות</b><small>Meetings</small></span>
         </button>
+        <button type="button" class="nav-item" data-view="profile" data-super hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6"/></svg>
+          <span><b><em>העמוד </em>שלי</b><small>My page</small></span>
+        </button>
       </nav>
       <p class="sidebar__foot">Admin Dashboard</p>
     </aside>
@@ -484,6 +488,7 @@
 
       <div id="viewOutreach" class="view" hidden dir="rtl"></div>
       <div id="viewMeetings" class="view" hidden dir="rtl"></div>
+      <div id="viewProfile" class="view" hidden dir="rtl"></div>
 
     </main>
     </div>
@@ -1605,6 +1610,7 @@
       brands:    { el: "viewBrands",    title: "מותגים ומפתחות", super: true, create: "brand" },
       outreach:  { el: "viewOutreach",  title: "אאוטריץ׳", super: true },
       meetings:  { el: "viewMeetings",  title: "פגישות", super: true, create: "meeting" },
+      profile:   { el: "viewProfile",   title: "העמוד שלי", super: true },
     };
 
     /* The two rooms of their own files (admin-outreach.js, admin-meetings.js). */
@@ -1677,11 +1683,13 @@
     $("securityBtn").addEventListener("click", () => security.open());
 
     const tasksRoom = window.PearTasks?.($("viewTasks"), { ...roomContext, form: $("createTask"), sheet: makeSheet($("taskSheet")), closeCreate: () => createSheet.close() });
+    const profileRoom = window.PearProfile?.($("viewProfile"), { ...roomContext, onName: () => tasksRoom?.refresh() });
     const rooms = {
+      profile: profileRoom,
       tasks: tasksRoom,
       home: tasksRoom && window.PearHome?.($("viewHome"), { ...roomContext, tasks: tasksRoom, go(view, id) { if (id) rooms.meetings.reveal(id); showView(view); } }),
       outreach: window.PearOutreach?.($("viewOutreach"), roomContext),
-      meetings: window.PearMeetings?.($("viewMeetings"), { ...roomContext, form: $("createMeeting"), sheet: detailSheet, compose: () => openCreate("meeting"), closeCreate: () => createSheet.close() }),
+      meetings: window.PearMeetings?.($("viewMeetings"), { ...roomContext, form: $("createMeeting"), sheet: detailSheet, go: (view) => showView(view), prefs: () => profileRoom.prefs(), compose: () => openCreate("meeting"), closeCreate: () => createSheet.close() }),
     };
 
     let distFailed = false;
@@ -1701,6 +1709,7 @@
     function showView(name) {
       if (!VIEWS[name] || (VIEWS[name].super && !isSuperAdmin)) name = isSuperAdmin ? "home" : "overview";
       const same = currentView === name;
+      if (!same) rooms[currentView]?.leave?.();
       currentView = name;
       Object.entries(VIEWS).forEach(([k, v]) => { const el = $(v.el); if (el) el.hidden = k !== name; });
       document.querySelectorAll(".sidebar .nav-item").forEach((b) => {
