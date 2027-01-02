@@ -8,7 +8,7 @@
 window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, closeCreate }) => {
   const STATUS = { todo: "לא התחילה", doing: "בעבודה", waiting: "מחכה למישהו", stuck: "נתקעה", done: "גמורה", cancelled: "בוטלה" };
   const ORDER = ["stuck", "doing", "waiting", "todo", "done", "cancelled"];
-  const TOPICS = ["ממשק", "אאוטריץ׳", "מדיה", "פגישות", "מותגים וחנויות", "פיתוח", "כללי"];
+  const TOPICS = ["מוצר", "לידים", "כספים", "קוד", "ממשק", "אאוטריץ׳", "מדיה", "פגישות", "מותגים וחנויות", "פיתוח", "כללי"];
   const NEW_TOPIC = "+", ME = "@me", NOBODY = "@none", STEP = 80;
   const DUE = { late: "באיחור", today: "להיום", week: "ב-7 הימים הקרובים", none: "בלי תאריך" };
   const isOpen = (t) => t.status !== "done" && t.status !== "cancelled";
@@ -21,7 +21,8 @@ window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, 
   const filter = { status: "open", who: "", topic: "", due: "", text: "", ...(get("task-filter") || {}), text: "" };
 
   /* ── people ── */
-  const nameOf = (email) => data?.people.find((p) => p.email === email)?.name || (email || "").split("@")[0];
+  const CHANNELS = { product: "מוצר", leads: "לידים", finance: "כספים", code: "קוד" };
+  const nameOf = (email) => email?.startsWith("channel:") ? `ערוץ ה${CHANNELS[email.slice(8)] || email.slice(8)}` : data?.people.find((p) => p.email === email)?.name || (email || "").split("@")[0];
   const names = () => [...new Set((data?.people || []).map((p) => p.name))];
   const owners = (t) => [...new Set((t.assignees || []).map(nameOf))];
   const isMine = (t) => owners(t).includes(nameOf(data.me));
@@ -44,7 +45,7 @@ window.PearTasks = (root, { api, esc, skeleton, get, put, form, sheet, compose, 
     return `<div class="task${isOpen(t) ? "" : " is-closed"}" data-id="${esc(t.id)}">
       <button type="button" class="task__main" data-task="open">
         <b>${t.urgent && isOpen(t) ? `<i class="task__flag">דחוף</i>` : ""}<bdi>${esc(t.title)}</bdi></b>
-        <span><i class="task__topic">${esc(t.topic)}</i>${who ? `<i>${esc(owners(t).join(" ו")) || "לא שויכה"}</i>` : ""}${t.due_on ? `<i class="${late ? "is-bad" : ""}">${dueLabel(t)}</i>` : ""}${unread(t) ? `<i class="task__new">הערה חדשה</i>` : t.notes?.n ? `<i>${t.notes.n === 1 ? "הערה אחת" : `${t.notes.n} הערות`}</i>` : ""}</span>
+        <span><i class="task__topic">${esc(t.topic)}</i>${who ? `<i>${esc(owners(t).join(" ו")) || "לא שויכה"}</i>` : ""}${t.due_on ? `<i class="${late ? "is-bad" : ""}">${dueLabel(t)}</i>` : ""}${t.updated_at ? `<i>עודכן ${new Date(t.updated_at).toLocaleDateString("he-IL", { day: "numeric", month: "short", timeZone: "Asia/Jerusalem" })}</i>` : ""}${unread(t) ? `<i class="task__new">הערה חדשה</i>` : t.notes?.n ? `<i>${t.notes.n === 1 ? "הערה אחת" : `${t.notes.n} הערות`}</i>` : ""}</span>
       </button>${statusSelect(t, `data-task="status"`)}</div>`;
   }
   const byNeed = (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)
