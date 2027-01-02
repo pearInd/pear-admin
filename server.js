@@ -35,6 +35,9 @@ import { createPush } from "./lib/push.js";
 import { createWidget, thenNext } from "./lib/widget.js";
 import { createTaskHandlers } from "./lib/tasks.js";
 import { createChannelTasks } from "./lib/channel-tasks.js";
+import { mountConnector } from "./lib/connector.js";
+import { createOAuth } from "./lib/oauth.js";
+import { createMcp } from "./lib/mcp.js";
 import { createSecondFactor } from "./lib/second-factor.js";
 import { createPeople, mayOpen } from "./lib/people.js";
 import { allRows } from "./lib/admin-handler.js";
@@ -130,7 +133,7 @@ app.use((req, res, next) => {
   res.header("X-Content-Type-Options", "nosniff");
   res.header("Referrer-Policy", "strict-origin-when-cross-origin");
   res.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  const isAdmin = /(^|\/)admin(\.html|\.js|\.css)?(\/|$)/i.test(req.path);
+  const isAdmin = /(^|\/)admin(\.html|\.js|\.css)?(\/|$)/i.test(req.path) || /^\/oauth/i.test(req.path);
   // The fitting room is embedded cross-origin by the pear-widget.js modal on
   // third-party store pages, so it (and the widget assets) must be frameable
   // from anywhere. It is a public, unauthenticated surface - the clickjacking
@@ -1603,6 +1606,13 @@ app.get("/api/admin/google/callback", authLimiter, brandsReady, profile.googleCa
 /* Tasks and the personal home page (lib/tasks.js). Someone who is not an owner gets only their own tasks. */
 const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS, team: () => people.team("tasks"), notify: push.notify,
   sync: createChannelTasks({ getClient: () => appSupabase }).sync });          // the PEAR channels' own tasks
+/* The Claude connector: the same tasks as three tools at /mcp (lib/connector.js). Only an owner can connect it. */
+mountConnector(app, {
+  oauth: createOAuth({ getAuth: () => authSupabase, secret: process.env.SUPABASE_SERVICE_ROLE_KEY, adminEmails: ADMIN_EMAILS }),
+  mcp: createMcp({ getClient: () => appSupabase }),
+  auth: [requireAdminAuth, requireSuperAdmin], limiter: rateLimit({ windowMs: 60_000, max: 30 }),
+  page: path.join(__dirname, "oauth.html"),
+});
 app.get("/api/admin/home", team, tasks.home);
 app.get("/api/admin/home/insights", room("analytics"), tasks.insights);
 app.post("/api/admin/home/name", team, tasks.rename);
