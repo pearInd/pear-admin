@@ -34,6 +34,7 @@ import { createProfileHandlers } from "./lib/profile.js";
 import { createPush } from "./lib/push.js";
 import { createWidget, thenNext } from "./lib/widget.js";
 import { createTaskHandlers } from "./lib/tasks.js";
+import { createChannelTasks } from "./lib/channel-tasks.js";
 import { createSecondFactor } from "./lib/second-factor.js";
 import { createPeople, mayOpen } from "./lib/people.js";
 import { allRows } from "./lib/admin-handler.js";
@@ -1600,7 +1601,8 @@ app.post("/api/admin/google/disconnect", team, profile.googleDisconnect);
 app.get("/api/admin/google/callback", authLimiter, brandsReady, profile.googleCallback);
 
 /* Tasks and the personal home page (lib/tasks.js). Someone who is not an owner gets only their own tasks. */
-const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS, team: () => people.team("tasks"), notify: push.notify });
+const tasks = createTaskHandlers({ getClient: () => appSupabase, adminEmails: ADMIN_EMAILS, team: () => people.team("tasks"), notify: push.notify,
+  sync: createChannelTasks({ getClient: () => appSupabase }).sync });          // the PEAR channels' own tasks
 app.get("/api/admin/home", team, tasks.home);
 app.get("/api/admin/home/insights", room("analytics"), tasks.insights);
 app.post("/api/admin/home/name", team, tasks.rename);
